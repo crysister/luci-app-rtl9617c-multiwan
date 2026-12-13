@@ -1,0 +1,39 @@
+{
+	"luci-app-rtl9617c-multiwan": {
+		"description": "Grant access to RTL9617C Multi-WAN, Port/VLAN Binding & Policy Steering control plane",
+		"read": {
+			"ubus": {
+				"luci.rtl9617c-multiwan": [
+					"status",
+					"preview"
+				]
+			},
+			"uci": [
+				"rtl9617c_multiwan"
+			]
+		},
+		"write": {
+			"ubus": {
+				"luci.rtl9617c-multiwan": [
+					"save_global",
+					"save_service",
+					"delete_service",
+					"save_port_binds",
+					"save_pool",
+					"delete_pool",
+					"save_rule",
+					"delete_rule",
+					"save_ipset",
+					"delete_ipset",
+					"apply",
+					"rollback",
+					"flush_wan",
+					"probe_now"
+				]
+			},
+			"uci": [
+				"rtl9617c_multiwan"
+			]
+		}
+	}
+}

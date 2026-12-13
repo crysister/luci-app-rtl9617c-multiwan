@@ -1,0 +1,12 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+if [ ! -s /etc/config/rtl9617c_multiwan ]; then
+	touch /etc/config/rtl9617c_multiwan
+fi
+
+if [ -x /etc/init.d/rtl9617c-multiwan ]; then
+	/etc/init.d/rtl9617c-multiwan enable 2>/dev/null || true
+fi
+
+exit 0

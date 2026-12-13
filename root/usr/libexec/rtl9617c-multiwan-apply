@@ -1,0 +1,574 @@
+#!/usr/bin/env ucode
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Idempotent UCI / netifd / firewall4 / ip-rule / nftables applier for RTL9617C Multi-WAN.
+'use strict';
+
+import { access, mkdir, popen, readfile, unlink, writefile } from 'fs';
+import { cursor } from 'uci';
+import * as topo from 'rtl9617c.multiwan_topo';
+import * as nft from 'rtl9617c.multiwan_nft';
+import * as hw from 'rtl9617c.multiwan_hw';
+
+function ensure_dir(p) {
+	if (!access(p, 'r'))
+		mkdir(p, 0755);
+}
+
+function run_quiet(cmd) {
+	return system(['/bin/sh', '-c', cmd + ' >/dev/null 2>&1']);
+}
+
+function shell_quote(s) {
+	return "'" + replace('' + s, "'", "'\\''") + "'";
+}
+
+function read_cmd(cmd) {
+	let p = popen(cmd + ' 2>/dev/null', 'r');
+	if (!p)
+		return '';
+	let out = p.read('all');
+	p.close();
+	return out || '';
+}
+
+/* IMPORTANT: Caller must have already called u.load('network'). Never call u.load()
+ * inside helpers after u.set()/u.delete(), because libuci discards uncommitted edits on load().
+ */
+function find_br_lan_section(u) {
+	let found = null;
+	u.foreach('network', 'device', function(s) {
+		if (!found && s.name == 'br-lan')
+			found = s['.name'];
+	});
+	return found;
+}
+
+/* Caller must have already called u.load('firewall'). */
+function find_wan_zone_section(u) {
+	let found = null;
+	u.foreach('firewall', 'zone', function(s) {
+		if (!found && s.name == 'wan')
+			found = s['.name'];
+	});
+	return found;
+}
+
+function save_snapshot_if_missing() {
+	if (access(topo.SNAPSHOT_PATH, 'r'))
+		return;
+	ensure_dir(topo.BACKUP_DIR);
+	let su = cursor();
+	su.load('network');
+	let br_sec = find_br_lan_section(su);
+	let br_ports = br_sec ? topo.as_list(su.get('network', br_sec, 'ports')) : [];
+	su.load('firewall');
+	let wan_sec = find_wan_zone_section(su);
+	let wan_nets = wan_sec ? topo.as_list(su.get('firewall', wan_sec, 'network')) : [];
+	let snap = {
+		created: time(),
+		br_lan_section: br_sec,
+		br_lan_ports: br_ports,
+		wan_zone_section: wan_sec,
+		wan_zone_networks: wan_nets
+	};
+	writefile(topo.SNAPSHOT_PATH, sprintf('%J\n', snap));
+}
+
+function load_snapshot() {
+	let raw = readfile(topo.SNAPSHOT_PATH);
+	if (!raw)
+		return null;
+	try {
+		return json(raw);
+	} catch (e) {
+		return null;
+	}
+}
+
+function is_managed_rule_pref(pref) {
+	return pref == topo.MWAN_RULE_MAIN_PREF ||
+		(pref >= topo.MWAN_RULE_OIF_BASE && pref < topo.MWAN_RULE_PREF_BASE + 50);
+}
+
+function clear_managed_ip_rules() {
+	for (let fam in ['-4', '-6']) {
+		let raw = read_cmd('ip ' + fam + ' rule show');
+		let prefs = [];
+		for (let line in split(raw, '\n')) {
+			let m = match(trim(line), /^([0-9]+):/);
+			if (!m)
+				continue;
+			let pref = int(m[1]);
+			if (is_managed_rule_pref(pref))
+				push(prefs, pref);
+		}
+		for (let pref in prefs)
+			run_quiet(sprintf('ip %s rule del pref %d', fam, pref));
+	}
+}
+
+function clear_managed_main_routes() {
+	let proto = topo.MWAN_MAIN_ROUTE_PROTO;
+	run_quiet(sprintf('ip -4 route flush proto %d table main', proto));
+	run_quiet(sprintf('ip -6 route flush proto %d table main', proto));
+}
+
+function wan_is_offline(svc_id, health_map) {
+	if (!health_map || !exists(health_map, svc_id))
+		return false;
+	let st = health_map[svc_id];
+	let status = (type(st) == 'object') ? (st.status || 'online') : ('' + st);
+	return status == 'offline';
+}
+
+function sync_main_default_routes(compiled, netifd, health_map) {
+	clear_managed_main_routes();
+	let proto = topo.MWAN_MAIN_ROUTE_PROTO;
+	let healthy_up = [];
+	let fallback_up = [];
+
+	for (let s in (compiled.services || [])) {
+		let meta = compiled.service_meta[s.id];
+		if (!s.enabled || !topo.is_route_mode(s.mode) || !meta || !meta.uses_policy_table || s.table_id == null)
+			continue;
+		let nif = netifd ? netifd[meta.iface] : null;
+		if (!nif || !nif.up)
+			continue;
+		let l3_dev = nif.l3_device || nif.device || meta.l3_device || meta.device || '';
+		if (l3_dev == '')
+			continue;
+		let item = { s: s, meta: meta, nif: nif, l3_dev: l3_dev, prio: s.priority || 10 };
+		push(fallback_up, item);
+		if (!wan_is_offline(s.id, health_map))
+			push(healthy_up, item);
+	}
+
+	/* Prefer healthy WANs; fall back to any up WAN during initial probe warm-up so main never blackholes. */
+	let active = length(healthy_up) > 0 ? healthy_up : fallback_up;
+	sort(active, (a, b) => a.prio - b.prio);
+
+	let used_metrics = {};
+	for (let it in active) {
+		let s = it.s;
+		let nif = it.nif;
+		let l3_dev = it.l3_dev;
+		let metric = 100 + it.prio;
+		while (exists(used_metrics, '' + metric))
+			metric++;
+		used_metrics['' + metric] = true;
+
+		/* Mirror IPv4 default route from per-WAN table into main (proto 96) with distinct metrics so
+		 * router-local DNS/NTP/tools and non-pool LAN traffic always have a working health-aware default route.
+		 */
+		if (nif.gateway4 && nif.gateway4 != '') {
+			let cmd4 = sprintf('ip -4 route replace default via %s dev %s onlink',
+				shell_quote(nif.gateway4), shell_quote(l3_dev));
+			if (nif.ip4_addr && nif.ip4_addr != '')
+				cmd4 += ' src ' + shell_quote(nif.ip4_addr);
+			cmd4 += sprintf(' proto %d metric %d', proto, metric);
+			run_quiet(cmd4);
+		} else {
+			/* Point-to-point PPPoE default route without explicit nexthop IP. */
+			let tbl4 = read_cmd(sprintf('ip -4 route show default table %d', s.table_id));
+			if (match(tbl4, /^default[ \t]+/) && index(tbl4, 'unreachable') < 0) {
+				let cmd4 = sprintf('ip -4 route replace default dev %s', shell_quote(l3_dev));
+				if (nif.ip4_addr && nif.ip4_addr != '')
+					cmd4 += ' src ' + shell_quote(nif.ip4_addr);
+				cmd4 += sprintf(' proto %d metric %d', proto, metric);
+				run_quiet(cmd4);
+			}
+		}
+
+		/* Mirror IPv6 default route (if present in this WAN's table) into main as well. */
+		let tbl6 = read_cmd(sprintf('ip -6 route show default table %d', s.table_id));
+		let m6via = match(tbl6, /^default[ \t]+via[ \t]+([^ \t\n]+)[ \t]+dev[ \t]+([^ \t\n]+)/);
+		let m6dev = match(tbl6, /^default[ \t]+dev[ \t]+([^ \t\n]+)/);
+		if (m6via && index(tbl6, 'unreachable') < 0) {
+			run_quiet(sprintf('ip -6 route replace default via %s dev %s proto %d metric %d',
+				shell_quote(m6via[1]), shell_quote(m6via[2]), proto, metric));
+		} else if (m6dev && index(tbl6, 'unreachable') < 0) {
+			run_quiet(sprintf('ip -6 route replace default dev %s proto %d metric %d',
+				shell_quote(m6dev[1]), proto, metric));
+		}
+	}
+}
+
+function apply_ip_rules(compiled, netifd) {
+	clear_managed_ip_rules();
+	let rules = nft.build_ip_rules(compiled);
+	if (length(rules) > 0) {
+		/* Preserve non-default routes in main (LAN, FTTR, IPTV Option 121/249 & customroutes)
+		 * ahead of Multi-WAN policy tables while skipping main 0.0.0.0/0 / ::/0.
+		 */
+		run_quiet(sprintf('ip -4 rule add pref %d lookup main suppress_prefixlength 0', topo.MWAN_RULE_MAIN_PREF));
+		run_quiet(sprintf('ip -6 rule add pref %d lookup main suppress_prefixlength 0', topo.MWAN_RULE_MAIN_PREF));
+	}
+	let oif_idx = 0;
+	let src_idx = 0;
+	for (let r in rules) {
+		let meta = compiled.service_meta[r.service_id];
+		let nif = (netifd && meta && meta.iface) ? netifd[meta.iface] : null;
+		let nif6 = (netifd && meta && meta.iface6) ? netifd[meta.iface6] : null;
+		let l3_dev = (nif && nif.l3_device && nif.l3_device != '')
+			? nif.l3_device
+			: ((meta && meta.l3_device && meta.l3_device != '') ? meta.l3_device : ((nif && nif.device) || (meta && meta.device) || ''));
+
+		/* 1. oif rule: binds local probes (ping -I <dev>) strictly to this WAN's routing table. */
+		if (l3_dev != '' && oif_idx < 19) {
+			let opref = topo.MWAN_RULE_OIF_BASE + oif_idx;
+			run_quiet(sprintf('ip -4 rule add pref %d oif %s lookup %d', opref, shell_quote(l3_dev), r.table));
+			run_quiet(sprintf('ip -6 rule add pref %d oif %s lookup %d', opref, shell_quote(l3_dev), r.table));
+			oif_idx++;
+		}
+
+		/* 2. Source-IP rule: routes nc -s <wan_ip> probes and inbound replies back out the right WAN. */
+		if (src_idx < 19) {
+			let spref = topo.MWAN_RULE_SRC_BASE + src_idx;
+			let added = false;
+			if (nif && nif.ip4_addr && nif.ip4_addr != '') {
+				run_quiet(sprintf('ip -4 rule add pref %d from %s/32 lookup %d', spref, shell_quote(nif.ip4_addr), r.table));
+				added = true;
+			}
+			let ip6_cidr = (nif && nif.ipv6 && nif.ipv6 != '') ? nif.ipv6 : ((nif6 && nif6.ipv6) ? nif6.ipv6 : '');
+			if (ip6_cidr != '') {
+				let ip6 = split(ip6_cidr, '/')[0];
+				if (ip6 && ip6 != '') {
+					run_quiet(sprintf('ip -6 rule add pref %d from %s/128 lookup %d', spref, shell_quote(ip6), r.table));
+					added = true;
+				}
+			}
+			if (added)
+				src_idx++;
+		}
+
+		/* 3. Policy fwmark rule: steers marked LAN flows into this WAN's routing table. */
+		run_quiet(sprintf('ip -4 rule add pref %d fwmark %s lookup %d', r.pref, shell_quote(r.fwmark), r.table));
+		run_quiet(sprintf('ip -6 rule add pref %d fwmark %s lookup %d', r.pref, shell_quote(r.fwmark), r.table));
+	}
+	return rules;
+}
+
+function apply_isolated_ports(compiled) {
+	let iso_set = {};
+	for (let d in (compiled.plan.isolated_ports || []))
+		iso_set[d] = true;
+
+	for (let d in (compiled.plan.devices || [])) {
+		if (d.type != 'bridge')
+			continue;
+		for (let p in (d.ports || [])) {
+			let sys = '/sys/class/net/' + p + '/brport/isolated';
+			if (access(sys, 'w'))
+				writefile(sys, exists(iso_set, p) ? '1\n' : '0\n');
+		}
+	}
+}
+
+function apply_nft_ruleset(compiled, cfg, health_map) {
+	if (access(topo.LEGACY_NFT_PATH, 'r'))
+		unlink(topo.LEGACY_NFT_PATH);
+	let text = nft.render_nft_ruleset(compiled, cfg, health_map);
+	ensure_dir(topo.STATE_DIR);
+	writefile(topo.NFT_INCLUDE_PATH, text);
+	let rc = system(['/usr/sbin/nft', '-f', topo.NFT_INCLUDE_PATH]);
+	return { ok: rc == 0, rc: rc, path: topo.NFT_INCLUDE_PATH, bytes: length(text) };
+}
+
+function remove_nft_ruleset() {
+	if (access(topo.LEGACY_NFT_PATH, 'r'))
+		unlink(topo.LEGACY_NFT_PATH);
+	if (access(topo.NFT_INCLUDE_PATH, 'r'))
+		unlink(topo.NFT_INCLUDE_PATH);
+	run_quiet('/usr/sbin/nft delete table inet ' + nft.NFT_TABLE_NAME);
+}
+
+function cleanup_uci_managed(u, restore_snap) {
+	u.load('network');
+	let del_net = [];
+	u.foreach('network', null, function(s) {
+		if (s[topo.MANAGED_TAG] == '1' || substr(s['.name'] || '', 0, length(topo.MANAGED_PREFIX)) == topo.MANAGED_PREFIX)
+			push(del_net, s['.name']);
+	});
+	for (let sec in del_net)
+		u.delete('network', sec);
+
+	let snap = restore_snap ? load_snapshot() : null;
+	if (snap && snap.br_lan_section) {
+		let br_sec = find_br_lan_section(u);
+		if (br_sec && length(snap.br_lan_ports || []) > 0)
+			u.set('network', br_sec, 'ports', snap.br_lan_ports);
+	}
+	u.commit('network');
+
+	u.load('firewall');
+	let del_fw = [];
+	u.foreach('firewall', null, function(s) {
+		if (s[topo.MANAGED_TAG] == '1')
+			push(del_fw, s['.name']);
+	});
+	for (let sec in del_fw)
+		u.delete('firewall', sec);
+
+	let wan_sec = find_wan_zone_section(u);
+	if (wan_sec) {
+		let cur = topo.as_list(u.get('firewall', wan_sec, 'network'));
+		let kept = filter(cur, n => substr(n, 0, length(topo.MANAGED_PREFIX)) != topo.MANAGED_PREFIX);
+		if (snap && length(snap.wan_zone_networks || []) > 0 && length(kept) == 0)
+			kept = snap.wan_zone_networks;
+		u.set('firewall', wan_sec, 'network', kept);
+	}
+	u.commit('firewall');
+
+	if (restore_snap && access(topo.SNAPSHOT_PATH, 'r'))
+		unlink(topo.SNAPSHOT_PATH);
+}
+
+function reconcile_uci(u, cfg, compiled) {
+	save_snapshot_if_missing();
+
+	/* 1. Reconcile /etc/config/network (only touch _rtl9617c_mwan sections & br-lan ports). */
+	u.load('network');
+	let stale_net = [];
+	u.foreach('network', null, function(s) {
+		if (s[topo.MANAGED_TAG] == '1' || substr(s['.name'] || '', 0, length(topo.MANAGED_PREFIX)) == topo.MANAGED_PREFIX)
+			push(stale_net, s['.name']);
+	});
+	for (let sec in stale_net)
+		u.delete('network', sec);
+
+	for (let d in (compiled.plan.devices || [])) {
+		u.set('network', d.id, 'device');
+		for (let k in keys(d)) {
+			if (k == 'id')
+				continue;
+			u.set('network', d.id, k, d[k]);
+		}
+	}
+
+	for (let it in (compiled.plan.interfaces || [])) {
+		u.set('network', it.id, 'interface');
+		for (let k in keys(it)) {
+			if (k == 'id')
+				continue;
+			u.set('network', it.id, k, it[k]);
+		}
+	}
+
+	let br_sec = find_br_lan_section(u);
+	if (br_sec && (length(compiled.plan.lan_ports || []) > 0 || cfg.global.allow_lan_lockout)) {
+		/* Preserve any non-lanX members (e.g. Wi-Fi interfaces) while replacing lan1..lan5 membership. */
+		let cur_ports = topo.as_list(u.get('network', br_sec, 'ports'));
+		let extra = filter(cur_ports, p => !match(p, /^lan[1-5]$/));
+		let next_ports = [...(compiled.plan.lan_ports || []), ...extra];
+		if (length(next_ports) > 0)
+			u.set('network', br_sec, 'ports', next_ports);
+		else
+			u.delete('network', br_sec, 'ports');
+	}
+	u.commit('network');
+
+	/* 2. Reconcile /etc/config/firewall (only manage mwan_* entries in wan zone). */
+	if (cfg.global.manage_firewall) {
+		u.load('firewall');
+		let wan_sec = find_wan_zone_section(u);
+		if (wan_sec) {
+			let cur = topo.as_list(u.get('firewall', wan_sec, 'network'));
+			let base = filter(cur, n => substr(n, 0, length(topo.MANAGED_PREFIX)) != topo.MANAGED_PREFIX);
+			let merged = [...base];
+			for (let wn in (compiled.plan.wan_iface_names || [])) {
+				if (index(merged, wn) < 0)
+					push(merged, wn);
+			}
+			u.set('firewall', wan_sec, 'network', merged);
+		} else if (length(compiled.plan.wan_iface_names || []) > 0) {
+			u.set('firewall', 'mwan_zone_wan', 'zone');
+			u.set('firewall', 'mwan_zone_wan', 'name', 'wan');
+			u.set('firewall', 'mwan_zone_wan', 'input', 'REJECT');
+			u.set('firewall', 'mwan_zone_wan', 'output', 'ACCEPT');
+			u.set('firewall', 'mwan_zone_wan', 'forward', 'REJECT');
+			u.set('firewall', 'mwan_zone_wan', 'masq', '1');
+			u.set('firewall', 'mwan_zone_wan', 'mtu_fix', '1');
+			u.set('firewall', 'mwan_zone_wan', 'network', compiled.plan.wan_iface_names);
+			u.set('firewall', 'mwan_zone_wan', topo.MANAGED_TAG, '1');
+		}
+		u.commit('firewall');
+	}
+}
+
+function build_env(u) {
+	let fe_tel = hw.read_fe_telemetry();
+	return {
+		present_ports: topo.present_lan_ports(),
+		iptv_v2: topo.inspect_iptv_v2(u),
+		qos_v2: topo.inspect_qos_v2(u),
+		unmanaged_network: topo.inspect_unmanaged_network(u),
+		netdevs: hw.read_existing_netdevs(),
+		has_kmod_macvlan: hw.has_kmod_macvlan(),
+		macvlan_hw_offload: hw.detect_macvlan_hw_offload(fe_tel, null).supported
+	};
+}
+
+function flush_wan_conntrack(service_id, compiled) {
+	let meta = compiled.service_meta[service_id];
+	if (!meta || !meta.iface)
+		return { ok: false, error: 'Unknown routed service: ' + service_id };
+
+	let netifd = hw.read_netifd_interfaces();
+	let st = netifd[meta.iface];
+	let st6 = meta.iface6 ? netifd[meta.iface6] : null;
+	let flushed = [];
+	if (!access('/usr/sbin/conntrack', 'x'))
+		return { ok: false, error: 'conntrack binary not installed', iface: meta.iface };
+
+	if (st && st.ip4_addr && st.ip4_addr != '') {
+		run_quiet('/usr/sbin/conntrack -D -f ipv4 -q ' + shell_quote(st.ip4_addr));
+		run_quiet('/usr/sbin/conntrack -D -f ipv4 -s ' + shell_quote(st.ip4_addr));
+		push(flushed, st.ip4_addr);
+	}
+	let ipv6_str = (st && st.ipv6 && st.ipv6 != '') ? st.ipv6 : ((st6 && st6.ipv6) ? st6.ipv6 : '');
+	if (ipv6_str != '') {
+		let ip6 = split(ipv6_str, '/')[0];
+		if (ip6 && ip6 != '') {
+			run_quiet('/usr/sbin/conntrack -D -f ipv6 -q ' + shell_quote(ip6));
+			run_quiet('/usr/sbin/conntrack -D -f ipv6 -s ' + shell_quote(ip6));
+			push(flushed, ip6);
+		}
+	}
+	/* Also flush by ct mark byte [23:16] to catch non-SNAT routed flows (IPv6 / static routes). */
+	if (meta.mark_hex) {
+		let mark_spec = sprintf('%s/0x%08x', meta.mark_hex, topo.MWAN_MARK_MASK);
+		run_quiet('/usr/sbin/conntrack -D -m ' + shell_quote(mark_spec));
+		push(flushed, 'mark:' + mark_spec);
+	}
+
+	return { ok: true, service_id: service_id, iface: meta.iface, flushed: flushed };
+}
+
+let cmd = ARGV[0] || 'validate';
+let u = cursor();
+let cfg = topo.load_config(u);
+let env = build_env(u);
+let compiled = topo.compile_topology(cfg, env);
+
+if (cmd == 'validate') {
+	print(sprintf('%J\n', {
+		ok: compiled.ok,
+		errors: compiled.errors,
+		warnings: compiled.warnings,
+		fe_budget: compiled.plan.fe_budget
+	}));
+	exit(compiled.ok ? 0 : 1);
+}
+
+if (cmd == 'preview') {
+	let health = hw.read_trackd_state().wans || {};
+	let nft_text = nft.render_nft_ruleset(compiled, cfg, health);
+	let ip_rules = nft.build_ip_rules(compiled);
+	print(sprintf('%J\n', {
+		ok: compiled.ok,
+		errors: compiled.errors,
+		warnings: compiled.warnings,
+		plan: compiled.plan,
+		service_meta: compiled.service_meta,
+		ip_rules: ip_rules,
+		nft_preview: nft_text
+	}));
+	exit(compiled.ok ? 0 : 1);
+}
+
+if (cmd == 'stop') {
+	remove_nft_ruleset();
+	clear_managed_ip_rules();
+	clear_managed_main_routes();
+	print(sprintf('%J\n', { ok: true, action: 'stop' }));
+	exit(0);
+}
+
+if (cmd == 'cleanup' || cmd == 'rollback') {
+	remove_nft_ruleset();
+	clear_managed_ip_rules();
+	clear_managed_main_routes();
+	cleanup_uci_managed(u, true);
+	print(sprintf('%J\n', { ok: true, action: cmd }));
+	exit(0);
+}
+
+if (cmd == 'reload_rules') {
+	if (!cfg.global.enabled || !compiled.ok) {
+		remove_nft_ruleset();
+		clear_managed_ip_rules();
+		clear_managed_main_routes();
+		print(sprintf('%J\n', { ok: true, active: false, errors: compiled.errors }));
+		exit(0);
+	}
+	let health = hw.read_trackd_state().wans || {};
+	let netifd = hw.read_netifd_interfaces();
+	let nft_res = apply_nft_ruleset(compiled, cfg, health);
+	let rules = apply_ip_rules(compiled, netifd);
+	sync_main_default_routes(compiled, netifd, health);
+	print(sprintf('%J\n', { ok: nft_res.ok, nft: nft_res, ip_rules_count: length(rules) }));
+	exit(nft_res.ok ? 0 : 1);
+}
+
+if (cmd == 'sync_iface') {
+	if (!cfg.global.enabled || !compiled.ok)
+		exit(0);
+	let health = hw.read_trackd_state().wans || {};
+	let netifd = hw.read_netifd_interfaces();
+	apply_isolated_ports(compiled);
+	apply_ip_rules(compiled, netifd);
+	sync_main_default_routes(compiled, netifd, health);
+	/* Keep per-WAN policy routing tables leak-proof with unreachable guard metric 65535. */
+	for (let s in (compiled.services || [])) {
+		let meta = compiled.service_meta[s.id];
+		if (!s.enabled || !topo.is_route_mode(s.mode) || !meta || !meta.uses_policy_table || s.table_id == null)
+			continue;
+		run_quiet(sprintf('ip -4 route replace unreachable default metric 65535 table %d', s.table_id));
+	}
+	print(sprintf('%J\n', { ok: true, action: 'sync_iface' }));
+	exit(0);
+}
+
+if (cmd == 'flush_wan') {
+	let sid = ARGV[1] || '';
+	let res = flush_wan_conntrack(sid, compiled);
+	print(sprintf('%J\n', res));
+	exit(res.ok ? 0 : 1);
+}
+
+if (cmd == 'apply') {
+	if (!cfg.global.enabled) {
+		remove_nft_ruleset();
+		clear_managed_ip_rules();
+		clear_managed_main_routes();
+		cleanup_uci_managed(u, true);
+		print(sprintf('%J\n', { ok: true, enabled: false, action: 'disabled' }));
+		exit(0);
+	}
+	if (!compiled.ok) {
+		print(sprintf('%J\n', { ok: false, errors: compiled.errors, warnings: compiled.warnings }));
+		exit(1);
+	}
+
+	reconcile_uci(u, cfg, compiled);
+	let health = hw.read_trackd_state().wans || {};
+	let netifd = hw.read_netifd_interfaces();
+	let nft_res = apply_nft_ruleset(compiled, cfg, health);
+	let rules = apply_ip_rules(compiled, netifd);
+	sync_main_default_routes(compiled, netifd, health);
+	apply_isolated_ports(compiled);
+
+	print(sprintf('%J\n', {
+		ok: nft_res.ok,
+		enabled: true,
+		warnings: compiled.warnings,
+		nft: nft_res,
+		ip_rules_count: length(rules),
+		devices_count: length(compiled.plan.devices),
+		interfaces_count: length(compiled.plan.interfaces)
+	}));
+	exit(nft_res.ok ? 0 : 1);
+}
+
+warn(sprintf('Unknown command: %s\n', cmd));
+exit(2);

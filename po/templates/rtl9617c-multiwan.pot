@@ -1,0 +1,854 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Project-Id-Version: luci-app-rtl9617c-multiwan 1.0.0\n"
+
+msgid "(leave blank to keep unchanged)"
+msgstr ""
+
+msgid "0% CPU Offload-Safe Policy Routing"
+msgstr ""
+
+msgid "1. Multi-WAN Failover & Load-Balance Pools"
+msgstr ""
+
+msgid "1. Uplink Services (Broadband / IPTV / VOIP)"
+msgstr ""
+
+msgid "2. Physical LAN Port Binding & Single-Line Multiplexing"
+msgstr ""
+
+msgid "2. Policy Steering Rules (Port / IP / MAC / IP-Set)"
+msgstr ""
+
+msgid "3. Named nftables IP-Sets (ISP / Custom Destination Steering)"
+msgstr ""
+
+msgid "802.1p Priority (PCP)"
+msgstr ""
+
+msgid "Acceleration"
+msgstr ""
+
+msgid "Acceleration Cockpit"
+msgstr ""
+
+msgid "Actions"
+msgstr ""
+
+msgid "Active"
+msgstr ""
+
+msgid "Add IP-Set"
+msgstr ""
+
+msgid "Add Multi-WAN Pool"
+msgstr ""
+
+msgid "Add Policy Steering Rule"
+msgstr ""
+
+msgid "Add Pool"
+msgstr ""
+
+msgid "Add Rule"
+msgstr ""
+
+msgid "Add Service"
+msgstr ""
+
+msgid "Add WAN Service"
+msgstr ""
+
+msgid "Address / Gateway"
+msgstr ""
+
+msgid "Address Family"
+msgstr ""
+
+msgid "All Traffic"
+msgstr ""
+
+msgid "All-Offline Fallback"
+msgstr ""
+
+msgid "Allow binding all physical LAN ports away from br-lan (dangerous: may lock out WebUI)"
+msgstr ""
+
+msgid "Any"
+msgstr ""
+
+msgid "Any Port"
+msgstr ""
+
+msgid "Apply Now"
+msgstr ""
+
+msgid "Apply failed"
+msgstr ""
+
+msgid "Applying Multi-WAN Configuration"
+msgstr ""
+
+msgid "Auto"
+msgstr ""
+
+msgid "Automatically compiles safe bridges, VLANs, isolated ports, and macvlan stacks without conflicting with IPTV v2 or hardware multicast."
+msgstr ""
+
+msgid "Automatically enlist managed WAN interfaces into firewall wan zone"
+msgstr ""
+
+msgid "Automatically switch traffic back when primary WAN recovers"
+msgstr ""
+
+msgid "Balanced"
+msgstr ""
+
+msgid "Before applying changes, your original br-lan port list and firewall wan zone members are snapshotted to /etc/rtl9617c-multiwan/snapshot.json. Rolling back disables the orchestrator, deletes only mwan_* managed sections, and restores your original LAN ports."
+msgstr ""
+
+msgid "Bound"
+msgstr ""
+
+msgid "Bridge"
+msgstr ""
+
+msgid "Bridge: "
+msgstr ""
+
+msgid "Broadband Line 1"
+msgstr ""
+
+msgid "CIDR / IP Entries (one per line)"
+msgstr ""
+
+msgid "Cancel"
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Compiling topology and nftables preview..."
+msgstr ""
+
+msgid "Configure Services"
+msgstr ""
+
+msgid "Confirm Rollback"
+msgstr ""
+
+msgid "Custom MAC Address"
+msgstr ""
+
+msgid "DHCP / IPoE (Router)"
+msgstr ""
+
+msgid "DPI module active alongside policy steering"
+msgstr ""
+
+msgid "Default LAN (br-lan)"
+msgstr ""
+
+msgid "Default pool updated."
+msgstr ""
+
+msgid "Degraded"
+msgstr ""
+
+msgid "Delegate to IPTV v2"
+msgstr ""
+
+msgid "Delete"
+msgstr ""
+
+msgid "Destination IP / CIDR"
+msgstr ""
+
+msgid "Destination IP-Set"
+msgstr ""
+
+msgid "Destination Port / Range"
+msgstr ""
+
+msgid "Detail"
+msgstr ""
+
+msgid "Device / Table"
+msgstr ""
+
+msgid "Disable Multi-WAN orchestrator, remove all managed mwan_* sections, and restore pre-apply LAN/firewall snapshot?"
+msgstr ""
+
+msgid "Disable Orchestrator"
+msgstr ""
+
+msgid "Disabled"
+msgstr ""
+
+msgid "Display Name"
+msgstr ""
+
+msgid "Dual-Stack (IPv4+IPv6)"
+msgstr ""
+
+msgid "Each physical port carries 1 untagged role plus optional tagged VLANs (e.g. 43:iptv1) on per-service non-VLAN-filtering bridges for full RTL9617C hardware multicast acceleration."
+msgstr ""
+
+msgid "Edit"
+msgstr ""
+
+msgid "Edit IP-Set"
+msgstr ""
+
+msgid "Edit Multi-WAN Pool"
+msgstr ""
+
+msgid "Edit Policy Steering Rule"
+msgstr ""
+
+msgid "Edit WAN Service"
+msgstr ""
+
+msgid "Enable & Apply"
+msgstr ""
+
+msgid "Enable Health Probe"
+msgstr ""
+
+msgid "Enable Multi-WAN & Service Orchestrator"
+msgstr ""
+
+msgid "Enabled"
+msgstr ""
+
+msgid "Entries"
+msgstr ""
+
+msgid "Event"
+msgstr ""
+
+msgid "Evict failed WAN conntrack & FE hardware flows on fake-up failover (prevents blackhole)"
+msgstr ""
+
+msgid "FE Hardware Flows"
+msgstr ""
+
+msgid "FE L3 Interfaces (EIF)"
+msgstr ""
+
+msgid "FE Source MAC Slots (SMAC)"
+msgstr ""
+
+msgid "Failover"
+msgstr ""
+
+msgid "Failover & Policy Steering"
+msgstr ""
+
+msgid "Failover (Priority Active-Standby)"
+msgstr ""
+
+msgid "Failover Priority (lower = higher)"
+msgstr ""
+
+msgid "Fall back to main routing table"
+msgstr ""
+
+msgid "Fallback"
+msgstr ""
+
+msgid "Family"
+msgstr ""
+
+msgid "First packet stamps ctmark [23:16] (0x00ff0000) without touching QoS v2 [31:24]; subsequent packets run at full RTL9617C hardware line rate."
+msgstr ""
+
+msgid "Flush HW Flows"
+msgstr ""
+
+msgid "Flush failed"
+msgstr ""
+
+msgid "Flushed conntrack & hardware flows for "
+msgstr ""
+
+msgid "Game UDP to Line 1"
+msgstr ""
+
+msgid "Gateway"
+msgstr ""
+
+msgid "Generated nftables (table inet rtl9617c_mwan)"
+msgstr ""
+
+msgid "Global settings saved."
+msgstr ""
+
+msgid "HW Bridge Learning"
+msgstr ""
+
+msgid "HW Flowtable Off"
+msgstr ""
+
+msgid "HW Flowtable On"
+msgstr ""
+
+msgid "HW NAT Offload"
+msgstr ""
+
+msgid "Health / Latency"
+msgstr ""
+
+msgid "Health Monitor (trackd)"
+msgstr ""
+
+msgid "ICMP Ping"
+msgstr ""
+
+msgid "IP-Set"
+msgstr ""
+
+msgid "IP-Set ID"
+msgstr ""
+
+msgid "IPTV"
+msgstr ""
+
+msgid "IPTV v2 Coordination"
+msgstr ""
+
+msgid "IPTV v2 Managed"
+msgstr ""
+
+msgid "IPTV v2 not installed"
+msgstr ""
+
+msgid "ISP / Custom CIDR Set"
+msgstr ""
+
+msgid "Inactive"
+msgstr ""
+
+msgid "Ingress Port"
+msgstr ""
+
+msgid "Internet"
+msgstr ""
+
+msgid "Isolate downstream LAN ports on shared bridge (recommended)"
+msgstr ""
+
+msgid "Isolated"
+msgstr ""
+
+msgid "L2 Bridge"
+msgstr ""
+
+msgid "L2 Bridge Pass-Through"
+msgstr ""
+
+msgid "LAN"
+msgstr ""
+
+msgid "Last update"
+msgstr ""
+
+msgid "Layer 1 & 2 Topology Orchestrator"
+msgstr ""
+
+msgid "Link Up"
+msgstr ""
+
+msgid "Load Weight"
+msgstr ""
+
+msgid "MAC"
+msgstr ""
+
+msgid "MTU"
+msgstr ""
+
+msgid "Match Conditions"
+msgstr ""
+
+msgid "Members (id:prio:weight)"
+msgstr ""
+
+msgid "Members (one per line: <service_id>:<priority>:<weight>)"
+msgstr ""
+
+msgid "Mode"
+msgstr ""
+
+msgid "Multi-WAN & Hardware Acceleration Cockpit"
+msgstr ""
+
+msgid "Multi-WAN & Services"
+msgstr ""
+
+msgid "Multi-WAN Failover & Policy Steering"
+msgstr ""
+
+msgid "Multi-WAN configuration applied successfully."
+msgstr ""
+
+msgid "Netmask"
+msgstr ""
+
+msgid "No Carrier"
+msgstr ""
+
+msgid "No Snapshot Yet"
+msgstr ""
+
+msgid "No WAN services configured yet. Open Services & Port Binding to add broadband or IPTV lines."
+msgstr ""
+
+msgid "No custom IP-Sets defined. Create one to steer ISP CIDRs or specific destination ranges."
+msgstr ""
+
+msgid "No failover events recorded yet."
+msgstr ""
+
+msgid "No policy steering rules yet. Traffic follows the default pool or standard route metrics."
+msgstr ""
+
+msgid "No pools configured yet. Add a failover or weighted load-balance pool."
+msgstr ""
+
+msgid "No services configured yet. Click Add Service to define PPPoE, DHCP, Bridge, or IPTV lines."
+msgstr ""
+
+msgid "None"
+msgstr ""
+
+msgid "None (use main route metric)"
+msgstr ""
+
+msgid "Offline"
+msgstr ""
+
+msgid "Offline Failure Threshold"
+msgstr ""
+
+msgid "Online"
+msgstr ""
+
+msgid "Open QoS v2"
+msgstr ""
+
+msgid "Operating Mode"
+msgstr ""
+
+msgid "Optical Uplink Device"
+msgstr ""
+
+msgid "Orchestrator & Health Probe Parameters"
+msgstr ""
+
+msgid "Other"
+msgstr ""
+
+msgid "PON Uplink & Ecosystem"
+msgstr ""
+
+msgid "PPPoE Dial (Router)"
+msgstr ""
+
+msgid "PPPoE Password"
+msgstr ""
+
+msgid "PPPoE Username"
+msgstr ""
+
+msgid "PPPoE account"
+msgstr ""
+
+msgid "PPPoE password"
+msgstr ""
+
+msgid "Per-Pkt"
+msgstr ""
+
+msgid "Planned estimate"
+msgstr ""
+
+msgid "Planned netifd Devices & Interfaces"
+msgstr ""
+
+msgid "Policy"
+msgstr ""
+
+msgid "Policy Rules"
+msgstr ""
+
+msgid "Pool"
+msgstr ""
+
+msgid "Pool ID"
+msgstr ""
+
+msgid "Pool Mode"
+msgstr ""
+
+msgid "Pool: "
+msgstr ""
+
+msgid "Port bindings saved. Preview or Apply to activate."
+msgstr ""
+
+msgid "Preview Topology"
+msgstr ""
+
+msgid "Preview nftables"
+msgstr ""
+
+msgid "Primary Failover Pool"
+msgstr ""
+
+msgid "Probe & Rollback"
+msgstr ""
+
+msgid "Probe Interval (seconds)"
+msgstr ""
+
+msgid "Probe Method"
+msgstr ""
+
+msgid "Probe Now"
+msgstr ""
+
+msgid "Probe Parameters & Safe Rollback"
+msgstr ""
+
+msgid "Probe Targets (comma-separated)"
+msgstr ""
+
+msgid "Probe Timeout (seconds)"
+msgstr ""
+
+msgid "Protocol"
+msgstr ""
+
+msgid "QoS v2 Absent"
+msgstr ""
+
+msgid "QoS v2 Isolated"
+msgstr ""
+
+msgid "RTL9617C Ecosystem Integration"
+msgstr ""
+
+msgid "RTL9617C Optical Gateway Control Plane"
+msgstr ""
+
+msgid "Recent Failover & Probe Events"
+msgstr ""
+
+msgid "Reconciling network, firewall, ip rules and nftables..."
+msgstr ""
+
+msgid "Recovery Success Threshold"
+msgstr ""
+
+msgid "Reject traffic when all members offline"
+msgstr ""
+
+msgid "Rollback & Clean Managed Sections"
+msgstr ""
+
+msgid "Rolled back successfully."
+msgstr ""
+
+msgid "Routing table 108 reserved for IPTV v2; Multi-WAN uses 120-149"
+msgstr ""
+
+msgid "Rule"
+msgstr ""
+
+msgid "Rule ID"
+msgstr ""
+
+msgid "Rule Name"
+msgstr ""
+
+msgid "Running"
+msgstr ""
+
+msgid "SW Offload Fallback"
+msgstr ""
+
+msgid "Safety & Failover Tuning"
+msgstr ""
+
+msgid "Save IP-Set"
+msgstr ""
+
+msgid "Save Pool"
+msgstr ""
+
+msgid "Save Port Bindings"
+msgstr ""
+
+msgid "Save Rule"
+msgstr ""
+
+msgid "Save Service"
+msgstr ""
+
+msgid "Save Settings"
+msgstr ""
+
+msgid "Save failed"
+msgstr ""
+
+msgid "Service"
+msgstr ""
+
+msgid "Service ID"
+msgstr ""
+
+msgid "Service Type"
+msgstr ""
+
+msgid "Services & Port Binding"
+msgstr ""
+
+msgid "Session Mode"
+msgstr ""
+
+msgid "Set Default Pool"
+msgstr ""
+
+msgid "Shared"
+msgstr ""
+
+msgid "Snapshot Backup & Safe Rollback"
+msgstr ""
+
+msgid "Snapshot Ready"
+msgstr ""
+
+msgid "Standby"
+msgstr ""
+
+msgid "Source IP / CIDR"
+msgstr ""
+
+msgid "Source MAC"
+msgstr ""
+
+msgid "State"
+msgstr ""
+
+msgid "Static IP (Router)"
+msgstr ""
+
+msgid "Static IPv4"
+msgstr ""
+
+msgid "Steer LAN Port -> "
+msgstr ""
+
+msgid "Sticky"
+msgstr ""
+
+msgid "Sticky ctmark"
+msgstr ""
+
+msgid "Stopped"
+msgstr ""
+
+msgid "TCP Connect (host:port)"
+msgstr ""
+
+msgid "Tagged Single-Line Multiplexing (<vid>:<bridge_svc>)"
+msgstr ""
+
+msgid "Target"
+msgstr ""
+
+msgid "Target Egress"
+msgstr ""
+
+msgid "Time"
+msgstr ""
+
+msgid "Topology & Ruleset Preview"
+msgstr ""
+
+msgid "Triggered immediate health probe."
+msgstr ""
+
+msgid "Tune active failover thresholds, hardware flow eviction, and snapshot recovery."
+msgstr ""
+
+msgid "Type / Mode"
+msgstr ""
+
+msgid "Unified broadband multi-dial, mixed bridge/router port binding, health failover with hardware flow eviction, and policy steering."
+msgstr ""
+
+msgid "Unknown"
+msgstr ""
+
+msgid "Untagged"
+msgstr ""
+
+msgid "Untagged Role"
+msgstr ""
+
+msgid "Uplink VLAN"
+msgstr ""
+
+msgid "Uplink VLAN ID"
+msgstr ""
+
+msgid "Usable with tunnels"
+msgstr ""
+
+msgid "VOIP"
+msgstr ""
+
+msgid "WAN Services & Hardware Acceleration Status"
+msgstr ""
+
+msgid "WAN Services & Port Binding Matrix"
+msgstr ""
+
+msgid "WAN: "
+msgstr ""
+
+msgid "Weight / Isolation"
+msgstr ""
+
+msgid "Weighted Load Balancing (Sticky)"
+msgstr ""
+
+msgid "Zero-conflict mark mask ready for QoS v2 & DPI"
+msgstr ""
+
+msgid "conntrack CLI is not installed; install conntrack package to enable targeted dead-flow eviction during fake-up failover."
+msgstr ""
+
+msgid "ctmark Bit-Slice Isolation"
+msgstr ""
+
+msgid "entries"
+msgstr ""
+
+msgid "macvlan HW Ready"
+msgstr ""
+
+msgid "macvlan SW Only"
+msgstr ""
+
+msgid "Auto (DHCPv6 / SLAAC)"
+msgstr ""
+
+msgid "Claimed as WAN uplink by: "
+msgstr ""
+
+msgid "Conflicting downstream port binding detected; click Save Port Bindings to clear it."
+msgstr ""
+
+msgid "Default Uplink"
+msgstr ""
+
+msgid "Disabled (IPv4 Only)"
+msgstr ""
+
+msgid "Ethernet Port (WAN Uplink)"
+msgstr ""
+
+msgid "Ethernet WAN selected: this physical port will be automatically detached from br-lan and used for upstream PPPoE / DHCP / Static IP or bridge pass-through. Leave VLAN ID blank for direct untagged upstream devices."
+msgstr ""
+
+msgid "IPv6 Mode"
+msgstr ""
+
+msgid "Optical PON"
+msgstr ""
+
+msgid "Uplink Physical Port"
+msgstr ""
+
+msgid "Uplink Port / VLAN"
+msgstr ""
+
+msgid "WAN Uplink"
+msgstr ""
+
+msgid "auto-detached from br-lan"
+msgstr ""
+
+msgid "Auto (Clone MAC / Hardware for IPTV)"
+msgstr ""
+
+msgid "Broadcast DHCP Flag (-B)"
+msgstr ""
+
+msgid "Clone MAC as Option 61 (01 + MAC)"
+msgstr ""
+
+msgid "Custom Option 61 (Client-ID)"
+msgstr ""
+
+msgid "Custom Option 61 (Hex / ASCII)"
+msgstr ""
+
+msgid "DHCP Option 12 (STB Hostname)"
+msgstr ""
+
+msgid "DHCP Option 55 (Request Options)"
+msgstr ""
+
+msgid "DHCP Option 60 (Raw Hex)"
+msgstr ""
+
+msgid "DHCP Option 60 (Vendor ID ASCII)"
+msgstr ""
+
+msgid "DHCP Option 61 (Client-ID) Mode"
+msgstr ""
+
+msgid "Default Route / Policy Table"
+msgstr ""
+
+msgid "Disable Option 61 (-C)"
+msgstr ""
+
+msgid "Hardware MAC (Bypass DUID)"
+msgstr ""
+
+msgid "Intranet (Main Tbl)"
+msgstr ""
+
+msgid "MAC-Bound IPTV DHCP Presets"
+msgstr ""
+
+msgid "MAC-bound IPTV DHCP: enter the STB MAC in Custom MAC Address above. Option 61 automatically clones that MAC (bypassing OpenWrt DUID), and Default Route / Peer DNS stay off so Option 121/249 IPTV routes never hijack Internet traffic."
+msgstr ""
+
+msgid "Mobile / Generic MAC-DHCP"
+msgstr ""
+
+msgid "STB hostname or * to omit"
+msgstr ""
+
+msgid "Static Routes via DHCP Gateway (CIDR)"
+msgstr ""
+
+msgid "Telecom (CTCIPTV)"
+msgstr ""
+
+msgid "Unicom (CUIPTV)"
+msgstr ""
+
+msgid "Use ISP Peer DNS"
+msgstr ""
+
+msgid "Open IPTV v2"
+msgstr ""
+

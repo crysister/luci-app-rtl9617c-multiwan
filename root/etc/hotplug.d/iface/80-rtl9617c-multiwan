@@ -1,0 +1,10 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+[ "$ACTION" = "ifup" ] || [ "$ACTION" = "ifupdate" ] || [ "$ACTION" = "ifdown" ] || exit 0
+[ -x /usr/libexec/rtl9617c-multiwan-apply ] || exit 0
+
+enabled="$(uci -q get rtl9617c_multiwan.global.enabled || echo 0)"
+[ "$enabled" = "1" ] || exit 0
+
+/usr/libexec/rtl9617c-multiwan-apply sync_iface "$INTERFACE" "$ACTION" >/dev/null 2>&1 || true

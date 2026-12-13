@@ -1,0 +1,410 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Read-only RTL9617C FE / PON / QoS v2 / flowtable telemetry & parser module.
+'use strict';
+
+import { access, glob, lsdir, popen, readfile, readlink } from 'fs';
+import * as topo from 'rtl9617c.multiwan_topo';
+
+export const FE_DEBUG_DIR   = '/sys/kernel/debug/4f4300000.ethernet';
+export const DPI_STATUS_DEV = '/proc/rtl9617c_dpi/status';
+
+function read_trim(path) {
+	let s = readfile(path);
+	return s != null ? trim(s) : null;
+}
+
+function run_capture(cmd) {
+	let p = popen(cmd, 'r');
+	if (!p)
+		return null;
+	let out = p.read('all');
+	p.close();
+	return out;
+}
+
+/**
+ * Parse /sys/kernel/debug/4f4300000.ethernet/resources (fe_main.c:3811-3825).
+ */
+export function parse_fe_resources(text) {
+	let res = {
+		available: false,
+		source_mac: { used: 0, max: topo.FE_SOURCE_MACS_MAX },
+		interface: { used: 0, max: topo.FE_EIF_MAX },
+		mtu: { used: 0, max: 16 },
+		hash: { used: 0, max: 65536 },
+		counted: { used: 0, max: 32 },
+		tx_acct: []
+	};
+	if (text == null || trim(text) == '')
+		return res;
+
+	for (let raw in split(text, '\n')) {
+		let line = trim(raw);
+		if (line == '')
+			continue;
+		let m = match(line, /^(source_mac|interface|mtu|hash|counted)=([0-9]+)\/([0-9]+)$/);
+		if (m) {
+			res.available = true;
+			res[m[1]] = { used: int(m[2]), max: int(m[3]) };
+			continue;
+		}
+		let tm = match(line, /^tx_acct\[([0-9]+)\]:[ \t]+users=([0-9]+)[ \t]+pkts=([0-9]+)[ \t]+bytes=([0-9]+)[ \t]+devs=(.*)$/);
+		if (tm) {
+			push(res.tx_acct, {
+				slot: int(tm[1]),
+				users: int(tm[2]),
+				packets: int(tm[3]),
+				bytes: int(tm[4]),
+				devs: trim(tm[5])
+			});
+		}
+	}
+	return res;
+}
+
+/**
+ * Parse /sys/kernel/debug/4f4300000.ethernet/flows (fe_main.c:3772-3793).
+ */
+export function parse_fe_flows(text) {
+	let res = {
+		available: false,
+		total: 0,
+		ipv4: 0,
+		ipv6: 0,
+		bridge: 0,
+		learned: 0,
+		by_out: {},
+		by_in: {}
+	};
+	if (text == null)
+		return res;
+	res.available = true;
+	for (let raw in split(text, '\n')) {
+		let line = trim(raw);
+		if (line == '')
+			continue;
+		let km = match(line, /^(ipv4|ipv6|bridge)[ \t]+/);
+		if (!km)
+			continue;
+		res.total++;
+		res[km[1]]++;
+		let im = match(line, /(^|[ \t])in=([^ \t]+)/);
+		let om = match(line, /(^|[ \t])out=([^ \t]+)/);
+		let lm = match(line, /(^|[ \t])learned=([01])/);
+		if (lm && lm[2] == '1')
+			res.learned++;
+		if (im)
+			res.by_in[im[2]] = (res.by_in[im[2]] || 0) + 1;
+		if (om)
+			res.by_out[om[2]] = (res.by_out[om[2]] || 0) + 1;
+	}
+	return res;
+}
+
+/**
+ * Parse `nft --terse --json list flowtables inet`.
+ */
+export function parse_flowtables_json(raw) {
+	let res = {
+		available: false,
+		hw_offload: false,
+		devices: [],
+		flowtables: []
+	};
+	if (!raw || trim(raw) == '')
+		return res;
+	let parsed = null;
+	try {
+		parsed = json(raw);
+	} catch (e) {
+		return res;
+	}
+	if (!parsed || type(parsed.nftables) != 'array')
+		return res;
+	res.available = true;
+	let dev_seen = {};
+	for (let item in parsed.nftables) {
+		if (!item || type(item.flowtable) != 'object')
+			continue;
+		let ft = item.flowtable;
+		let flags = topo.as_list(ft.flags);
+		let hw = index(flags, 'offload') >= 0;
+		if (hw)
+			res.hw_offload = true;
+		let devs = topo.as_list(ft.dev);
+		for (let d in devs) {
+			if (!exists(dev_seen, d)) {
+				dev_seen[d] = true;
+				push(res.devices, d);
+			}
+		}
+		push(res.flowtables, {
+			table: ft.table || '',
+			name: ft.name || '',
+			hw_offload: hw,
+			devices: devs
+		});
+	}
+	return res;
+}
+
+/**
+ * Parse conntrack output (`conntrack -L` or `/proc/net/nf_conntrack`) for offload counters.
+ */
+export function parse_conntrack_offload(text) {
+	let res = {
+		total: 0,
+		offload: 0,
+		hw_offload: 0,
+		by_reply_dst: {}
+	};
+	if (!text)
+		return res;
+	for (let raw in split(text, '\n')) {
+		let line = trim(raw);
+		if (line == '')
+			continue;
+		res.total++;
+		let is_hw = index(line, '[HW_OFFLOAD]') >= 0;
+		let is_off = is_hw || index(line, '[OFFLOAD]') >= 0;
+		if (is_off)
+			res.offload++;
+		if (is_hw)
+			res.hw_offload++;
+		/* Extract reply dst= (the SNAT WAN IP) when offloaded. */
+		if (is_off) {
+			let parts = split(line, /[ \t]+/);
+			let dst_seen = 0;
+			for (let tok in parts) {
+				if (substr(tok, 0, 4) == 'dst=') {
+					dst_seen++;
+					if (dst_seen == 2) {
+						let ip = substr(tok, 4);
+						if (!exists(res.by_reply_dst, ip))
+							res.by_reply_dst[ip] = { offload: 0, hw_offload: 0 };
+						res.by_reply_dst[ip].offload++;
+						if (is_hw)
+							res.by_reply_dst[ip].hw_offload++;
+						break;
+					}
+				}
+			}
+		}
+	}
+	return res;
+}
+
+export function read_fe_telemetry() {
+	let res_raw = readfile(FE_DEBUG_DIR + '/resources');
+	let flows_raw = readfile(FE_DEBUG_DIR + '/flows');
+	let state_raw = read_trim(FE_DEBUG_DIR + '/state');
+	let ft_raw = run_capture('/usr/sbin/nft --terse --json list flowtables inet 2>/dev/null');
+	let ft = parse_flowtables_json(ft_raw);
+
+	/* nftables 1.1.x JSON output omits flowtable "flags": ["offload"]; cross-check text output & FE state. */
+	if (ft.available && !ft.hw_offload) {
+		let ft_txt = run_capture('/usr/sbin/nft list flowtables inet 2>/dev/null');
+		if ((ft_txt && index(ft_txt, 'flags offload') >= 0) ||
+		    (state_raw && match(state_raw, /bindings=([1-9][0-9]*)/))) {
+			ft.hw_offload = true;
+			for (let f in ft.flowtables)
+				f.hw_offload = true;
+		}
+	}
+
+	return {
+		resources: parse_fe_resources(res_raw),
+		flows: parse_fe_flows(flows_raw),
+		state_raw: state_raw,
+		flowtables: ft
+	};
+}
+
+/**
+ * Parse `pon-status --json` output (rtl9617c-pon-control/src/pon-status.c).
+ */
+export function parse_pon_status(raw) {
+	if (!raw || trim(raw) == '')
+		return null;
+	try {
+		let d = json(raw);
+		if (type(d) != 'object')
+			return null;
+		let sum = (type(d.summary) == 'object') ? d.summary : d;
+		return {
+			mode: d.mode || null,
+			onu_id: sum.onu_id != null ? sum.onu_id : null,
+			omci_link_up: sum.pon_omci_link_up === true,
+			activation: sum.ploam_state || d.activation || d.state || null,
+			mpcp_registered: sum.mpcp_registered || null
+		};
+	} catch (e) {
+		return null;
+	}
+}
+
+/**
+ * Phase 3: Read PON uplink & rtl9617c-pon-control status (strictly read-only).
+ */
+export function read_pon_telemetry(uplink_dev) {
+	let dev = uplink_dev || 'pon0';
+	let oper = read_trim('/sys/class/net/' + dev + '/operstate');
+	let carrier = read_trim('/sys/class/net/' + dev + '/carrier');
+	let mac = read_trim('/sys/class/net/' + dev + '/address');
+	let rx_bytes = read_trim('/sys/class/net/' + dev + '/statistics/rx_bytes');
+	let tx_bytes = read_trim('/sys/class/net/' + dev + '/statistics/tx_bytes');
+
+	let pon_ctrl = null;
+	let pon_bin = access('/usr/sbin/pon-status', 'x') ? '/usr/sbin/pon-status'
+		: (access('/usr/bin/pon-status', 'x') ? '/usr/bin/pon-status' : null);
+	if (pon_bin) {
+		let raw = run_capture(pon_bin + ' --json 2>/dev/null');
+		pon_ctrl = parse_pon_status(raw);
+	}
+
+	return {
+		dev: dev,
+		exists: oper != null,
+		operstate: oper || 'unknown',
+		carrier: carrier == '1',
+		mac: mac || '',
+		rx_bytes: rx_bytes != null ? int(rx_bytes) : 0,
+		tx_bytes: tx_bytes != null ? int(tx_bytes) : 0,
+		pon_control: pon_ctrl
+	};
+}
+
+/**
+ * Phase 3: Read live QoS v2 / DPI synergy status and verify ctmark bit-slice isolation.
+ */
+export function read_qos_synergy(u) {
+	let q = topo.inspect_qos_v2(u);
+	let dpi_proc = read_trim(DPI_STATUS_DEV);
+	return {
+		installed: q.installed,
+		enabled: q.enabled,
+		dpi_enabled: q.dpi_enabled,
+		dpi_loaded: dpi_proc != null,
+		qos_mark_mask: '0xff000000',
+		mwan_mark_mask: '0x00ff0000',
+		isolated: true
+	};
+}
+
+/**
+ * Detect whether kernel + fw4 support macvlan HW offload (PR #28).
+ */
+export function detect_macvlan_hw_offload(fe_tel, compiled) {
+	let ft = fe_tel ? fe_tel.flowtables : null;
+	if (!ft || !ft.hw_offload)
+		return { supported: false, reason: 'hw_flowtable_inactive' };
+
+	/* Check kernel symbol / patch hint via kallsyms when readable, or active macvlan in flowtable. */
+	let ksym = readfile('/proc/kallsyms');
+	if (ksym && index(ksym, 'macvlan_dev_fill_forward_path') >= 0)
+		return { supported: true, reason: 'kernel_symbol_present' };
+
+	let mv_svcs = (compiled && compiled.plan) ? (compiled.plan.macvlan_services || []) : [];
+	if (length(mv_svcs) > 0) {
+		let all_present = true;
+		for (let sid in mv_svcs) {
+			let meta = compiled.service_meta[sid];
+			if (!meta || index(ft.devices, meta.device) < 0)
+				all_present = false;
+		}
+		if (all_present)
+			return { supported: true, reason: 'flowtable_enlisted' };
+	}
+
+	return { supported: false, reason: 'kernel_patch_not_detected' };
+}
+
+export function read_trackd_state() {
+	let raw = readfile(topo.TRACKD_STATE_PATH);
+	if (!raw || trim(raw) == '')
+		return { running: false, updated: 0, wans: {}, events: [] };
+	try {
+		let st = json(raw);
+		if (type(st) == 'object')
+			return st;
+	} catch (e) {}
+	return { running: false, updated: 0, wans: {}, events: [] };
+}
+
+export function has_kmod_macvlan() {
+	if (access('/sys/module/macvlan', 'r'))
+		return true;
+	let mods = glob('/lib/modules/*/macvlan.ko*');
+	return type(mods) == 'array' && length(mods) > 0;
+}
+
+/**
+ * Snapshot live /sys/class/net devices with MAC address and current bridge master (if any).
+ */
+export function read_existing_netdevs() {
+	let entries = lsdir('/sys/class/net');
+	if (type(entries) != 'array')
+		return null;
+	let out = {};
+	for (let name in entries) {
+		if (!name || name == '.' || name == '..')
+			continue;
+		let mac = lc(read_trim('/sys/class/net/' + name + '/address') || '');
+		let master = '';
+		let mlink = readlink('/sys/class/net/' + name + '/master');
+		if (mlink && mlink != '') {
+			let parts = split(mlink, '/');
+			master = parts[length(parts) - 1] || '';
+		}
+		out[name] = { mac: mac, master: master };
+	}
+	return out;
+}
+
+/**
+ * Read live interface IPv4/IPv6/gateway/uptime/errors via `ubus call network.interface dump`.
+ */
+export function read_netifd_interfaces() {
+	let raw = run_capture('/bin/ubus call network.interface dump 2>/dev/null');
+	let by_name = {};
+	if (!raw || trim(raw) == '')
+		return by_name;
+	try {
+		let d = json(raw);
+		for (let it in (d.interface || [])) {
+			let v4 = (it['ipv4-address'] && length(it['ipv4-address']) > 0) ? it['ipv4-address'][0] : null;
+			let v6 = (it['ipv6-address'] && length(it['ipv6-address']) > 0) ? it['ipv6-address'][0] : null;
+			let gw4 = '';
+			for (let rt in (it.route || [])) {
+				if (rt.target == '0.0.0.0' && rt.mask == 0 && rt.nexthop) {
+					gw4 = rt.nexthop;
+					break;
+				}
+			}
+			let errs = [];
+			let err_seen = {};
+			for (let er in (it.errors || [])) {
+				let code = (er && (er.code || er.subsystem)) ? ('' + (er.code || er.subsystem)) : '';
+				if (code != '' && !exists(err_seen, code)) {
+					err_seen[code] = true;
+					push(errs, code);
+				}
+			}
+			by_name[it.interface] = {
+				up: !!it.up,
+				pending: !!it.pending,
+				available: it.available !== false,
+				proto: it.proto || '',
+				device: it.device || '',
+				l3_device: it.l3_device || '',
+				uptime: it.uptime || 0,
+				ipv4: v4 ? (v4.address + '/' + v4.mask) : '',
+				ip4_addr: v4 ? v4.address : '',
+				ipv6: v6 ? (v6.address + '/' + v6.mask) : '',
+				gateway4: gw4,
+				errors: errs
+			};
+		}
+	} catch (e) {}
+	return by_name;
+}

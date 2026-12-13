@@ -1,0 +1,861 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: luci-app-rtl9617c-multiwan 1.0.0\n"
+"PO-Revision-Date: 2026-12-13 20:15+0800\n"
+"Last-Translator: RTL9617C Team <dev@rtl9617c.local>\n"
+"Language-Team: Chinese (Simplified)\n"
+"Language: zh_Hans\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "(leave blank to keep unchanged)"
+msgstr "（留空则保持不变）"
+
+msgid "0% CPU Offload-Safe Policy Routing"
+msgstr "0% CPU 硬件卸载兼容策略分流"
+
+msgid "1. Multi-WAN Failover & Load-Balance Pools"
+msgstr "1. 多宽带主备与权重负载线路池"
+
+msgid "1. Uplink Services (Broadband / IPTV / VOIP)"
+msgstr "1. 上行业务连接（宽带 / IPTV / 语音）"
+
+msgid "2. Physical LAN Port Binding & Single-Line Multiplexing"
+msgstr "2. 物理 LAN 口绑定与单线复用矩阵"
+
+msgid "2. Policy Steering Rules (Port / IP / MAC / IP-Set)"
+msgstr "2. 策略分流规则（端口 / IP / MAC / IP 集）"
+
+msgid "3. Named nftables IP-Sets (ISP / Custom Destination Steering)"
+msgstr "3. 命名 nftables IP 集（运营商 / 自定义目标分流）"
+
+msgid "802.1p Priority (PCP)"
+msgstr "802.1p 优先级（PCP）"
+
+msgid "Acceleration"
+msgstr "加速状态"
+
+msgid "Acceleration Cockpit"
+msgstr "硬件加速驾驶舱"
+
+msgid "Actions"
+msgstr "操作"
+
+msgid "Active"
+msgstr "已生效"
+
+msgid "Add IP-Set"
+msgstr "添加 IP 集"
+
+msgid "Add Multi-WAN Pool"
+msgstr "添加多线线路池"
+
+msgid "Add Policy Steering Rule"
+msgstr "添加策略分流规则"
+
+msgid "Add Pool"
+msgstr "添加线路池"
+
+msgid "Add Rule"
+msgstr "添加规则"
+
+msgid "Add Service"
+msgstr "添加业务"
+
+msgid "Add WAN Service"
+msgstr "添加上行业务"
+
+msgid "Address / Gateway"
+msgstr "IP 地址 / 网关"
+
+msgid "Address Family"
+msgstr "地址族"
+
+msgid "All Traffic"
+msgstr "全部流量"
+
+msgid "All-Offline Fallback"
+msgstr "全断线回退策略"
+
+msgid "Allow binding all physical LAN ports away from br-lan (dangerous: may lock out WebUI)"
+msgstr "允许将全部物理 LAN 口移出 br-lan（危险：可能导致无法访问管理后台）"
+
+msgid "Any"
+msgstr "任意"
+
+msgid "Any Port"
+msgstr "任意网口"
+
+msgid "Apply Now"
+msgstr "立即应用"
+
+msgid "Apply failed"
+msgstr "应用失败"
+
+msgid "Applying Multi-WAN Configuration"
+msgstr "正在应用多线与业务配置"
+
+msgid "Auto"
+msgstr "自动"
+
+msgid "Automatically compiles safe bridges, VLANs, isolated ports, and macvlan stacks without conflicting with IPTV v2 or hardware multicast."
+msgstr "自动编译无冲突的网桥、VLAN、隔离端口与 macvlan 栈，避免与 IPTV v2 或硬件组播冲突。"
+
+msgid "Automatically enlist managed WAN interfaces into firewall wan zone"
+msgstr "自动将托管 WAN 接口加入防火墙 wan 区域"
+
+msgid "Automatically switch traffic back when primary WAN recovers"
+msgstr "主宽带恢复后自动切回"
+
+msgid "Balanced"
+msgstr "权重均衡"
+
+msgid "Before applying changes, your original br-lan port list and firewall wan zone members are snapshotted to /etc/rtl9617c-multiwan/snapshot.json. Rolling back disables the orchestrator, deletes only mwan_* managed sections, and restores your original LAN ports."
+msgstr "应用前会自动将原始 br-lan 成员口和防火墙 wan 区域成员备份到 /etc/rtl9617c-multiwan/snapshot.json。回滚会关闭总控、仅删除 mwan_* 托管配置段并恢复原始 LAN 端口。"
+
+msgid "Bound"
+msgstr "已绑定"
+
+msgid "Bridge"
+msgstr "桥接"
+
+msgid "Bridge: "
+msgstr "桥接透传："
+
+msgid "Broadband Line 1"
+msgstr "宽带线路 1"
+
+msgid "CIDR / IP Entries (one per line)"
+msgstr "CIDR / IP 条目（每行一条）"
+
+msgid "Cancel"
+msgstr "取消"
+
+msgid "Close"
+msgstr "关闭"
+
+msgid "Compiling topology and nftables preview..."
+msgstr "正在编译拓扑与 nftables 预览..."
+
+msgid "Configure Services"
+msgstr "配置业务与端口"
+
+msgid "Confirm Rollback"
+msgstr "确认回滚"
+
+msgid "Custom MAC Address"
+msgstr "自定义 MAC 地址"
+
+msgid "DHCP / IPoE (Router)"
+msgstr "DHCP / IPoE（光猫路由）"
+
+msgid "DPI module active alongside policy steering"
+msgstr "DPI 内核模块与策略分流协同运行中"
+
+msgid "Default LAN (br-lan)"
+msgstr "默认内网（br-lan）"
+
+msgid "Default pool updated."
+msgstr "默认线路池已更新。"
+
+msgid "Degraded"
+msgstr "抖动"
+
+msgid "Delegate to IPTV v2"
+msgstr "交由 IPTV v2 融合接管"
+
+msgid "Delete"
+msgstr "删除"
+
+msgid "Destination IP / CIDR"
+msgstr "目的 IP / CIDR"
+
+msgid "Destination IP-Set"
+msgstr "目的 IP 集"
+
+msgid "Destination Port / Range"
+msgstr "目的端口 / 范围"
+
+msgid "Detail"
+msgstr "详情"
+
+msgid "Device / Table"
+msgstr "设备 / 路由表"
+
+msgid "Disable Multi-WAN orchestrator, remove all managed mwan_* sections, and restore pre-apply LAN/firewall snapshot?"
+msgstr "确认关闭多线总控、删除全部 mwan_* 托管配置并恢复应用前的 LAN 与防火墙快照吗？"
+
+msgid "Disable Orchestrator"
+msgstr "停用总控"
+
+msgid "Disabled"
+msgstr "已禁用"
+
+msgid "Display Name"
+msgstr "显示名称"
+
+msgid "Dual-Stack (IPv4+IPv6)"
+msgstr "双栈（IPv4+IPv6）"
+
+msgid "Each physical port carries 1 untagged role plus optional tagged VLANs (e.g. 43:iptv1) on per-service non-VLAN-filtering bridges for full RTL9617C hardware multicast acceleration."
+msgstr "每个物理口支持 1 个不带标签（Untagged）主角色及多个带标签（Tagged，如 43:iptv1）单线复用业务，并按业务生成独立非 VLAN-filtering 网桥以确保 RTL9617C 硬件组播满速加速。"
+
+msgid "Edit"
+msgstr "编辑"
+
+msgid "Edit IP-Set"
+msgstr "编辑 IP 集"
+
+msgid "Edit Multi-WAN Pool"
+msgstr "编辑多线线路池"
+
+msgid "Edit Policy Steering Rule"
+msgstr "编辑策略分流规则"
+
+msgid "Edit WAN Service"
+msgstr "编辑上行业务"
+
+msgid "Enable & Apply"
+msgstr "启用并应用"
+
+msgid "Enable Health Probe"
+msgstr "启用健康探测"
+
+msgid "Enable Multi-WAN & Service Orchestrator"
+msgstr "启用多宽带与统一业务总控"
+
+msgid "Enabled"
+msgstr "已启用"
+
+msgid "Entries"
+msgstr "条目数"
+
+msgid "Event"
+msgstr "事件"
+
+msgid "Evict failed WAN conntrack & FE hardware flows on fake-up failover (prevents blackhole)"
+msgstr "假通切线时自动清理故障 WAN 的 conntrack 与 FE 硬件死流（防止黑洞）"
+
+msgid "FE Hardware Flows"
+msgstr "FE 硬件加速流"
+
+msgid "FE L3 Interfaces (EIF)"
+msgstr "FE 三层接口槽位（EIF）"
+
+msgid "FE Source MAC Slots (SMAC)"
+msgstr "FE 源 MAC 槽位（SMAC）"
+
+msgid "Failover"
+msgstr "主备热切"
+
+msgid "Failover & Policy Steering"
+msgstr "多线切换与策略分流"
+
+msgid "Failover (Priority Active-Standby)"
+msgstr "主备切换（按优先级热备）"
+
+msgid "Failover Priority (lower = higher)"
+msgstr "主备优先级（数值越小越优先）"
+
+msgid "Fall back to main routing table"
+msgstr "回退到主路由表"
+
+msgid "Fallback"
+msgstr "回退策略"
+
+msgid "Family"
+msgstr "地址族"
+
+msgid "First packet stamps ctmark [23:16] (0x00ff0000) without touching QoS v2 [31:24]; subsequent packets run at full RTL9617C hardware line rate."
+msgstr "首包写入 ctmark [23:16]（0x00ff0000）绝不触碰 QoS v2 [31:24]；后续数据包全程走 RTL9617C 硬件线速转发。"
+
+msgid "Flush HW Flows"
+msgstr "清硬件流"
+
+msgid "Flush failed"
+msgstr "清理失败"
+
+msgid "Flushed conntrack & hardware flows for "
+msgstr "已清理该线路的 conntrack 与硬件流："
+
+msgid "Game UDP to Line 1"
+msgstr "游戏 UDP 走宽带 1"
+
+msgid "Gateway"
+msgstr "网关"
+
+msgid "Generated nftables (table inet rtl9617c_mwan)"
+msgstr "生成的 nftables 规则（table inet rtl9617c_mwan）"
+
+msgid "Global settings saved."
+msgstr "全局设置已保存。"
+
+msgid "HW Bridge Learning"
+msgstr "硬件桥接学习"
+
+msgid "HW Flowtable Off"
+msgstr "硬件 Flowtable 未开启"
+
+msgid "HW Flowtable On"
+msgstr "硬件 Flowtable 已开启"
+
+msgid "HW NAT Offload"
+msgstr "硬件 NAT 卸载"
+
+msgid "Health / Latency"
+msgstr "健康状态 / 延迟"
+
+msgid "Health Monitor (trackd)"
+msgstr "健康探测守护进程（trackd）"
+
+msgid "ICMP Ping"
+msgstr "ICMP Ping 探测"
+
+msgid "IP-Set"
+msgstr "IP 集"
+
+msgid "IP-Set ID"
+msgstr "IP 集标识"
+
+msgid "IPTV"
+msgstr "IPTV 电视"
+
+msgid "IPTV v2 Coordination"
+msgstr "IPTV v2 协同避让"
+
+msgid "IPTV v2 Managed"
+msgstr "由 IPTV v2 接管"
+
+msgid "IPTV v2 not installed"
+msgstr "未安装 IPTV v2"
+
+msgid "ISP / Custom CIDR Set"
+msgstr "运营商 / 自定义网段集"
+
+msgid "Inactive"
+msgstr "未激活"
+
+msgid "Ingress Port"
+msgstr "入站网口"
+
+msgid "Internet"
+msgstr "宽带上网"
+
+msgid "Isolate downstream LAN ports on shared bridge (recommended)"
+msgstr "在共享网桥上开启下联 LAN 口隔离（推荐）"
+
+msgid "Isolated"
+msgstr "已隔离"
+
+msgid "L2 Bridge"
+msgstr "二层桥接"
+
+msgid "L2 Bridge Pass-Through"
+msgstr "二层桥接透传"
+
+msgid "LAN"
+msgstr "内网"
+
+msgid "Last update"
+msgstr "最近更新"
+
+msgid "Layer 1 & 2 Topology Orchestrator"
+msgstr "一二层业务与端口拓扑编排"
+
+msgid "Link Up"
+msgstr "光链路正常"
+
+msgid "Load Weight"
+msgstr "负载权重"
+
+msgid "MAC"
+msgstr "MAC 地址"
+
+msgid "MTU"
+msgstr "MTU"
+
+msgid "Match Conditions"
+msgstr "匹配条件"
+
+msgid "Members (id:prio:weight)"
+msgstr "成员（标识:优先级:权重）"
+
+msgid "Members (one per line: <service_id>:<priority>:<weight>)"
+msgstr "线路成员（每行一条：<业务ID>:<优先级>:<权重>）"
+
+msgid "Mode"
+msgstr "模式"
+
+msgid "Multi-WAN & Hardware Acceleration Cockpit"
+msgstr "多宽带与硬件加速驾驶舱"
+
+msgid "Multi-WAN & Services"
+msgstr "多宽带与业务总控"
+
+msgid "Multi-WAN Failover & Policy Steering"
+msgstr "多宽带切换与策略分流"
+
+msgid "Multi-WAN configuration applied successfully."
+msgstr "多宽带与业务配置已成功应用。"
+
+msgid "Netmask"
+msgstr "子网掩码"
+
+msgid "No Carrier"
+msgstr "无光/断链"
+
+msgid "No Snapshot Yet"
+msgstr "尚无快照"
+
+msgid "No WAN services configured yet. Open Services & Port Binding to add broadband or IPTV lines."
+msgstr "尚未配置上行业务。请前往「业务与端口绑定」添加宽带或 IPTV 线路。"
+
+msgid "No custom IP-Sets defined. Create one to steer ISP CIDRs or specific destination ranges."
+msgstr "尚未定义自定义 IP 集。可新建 IP 集用于运营商网段或目标地址分流。"
+
+msgid "No failover events recorded yet."
+msgstr "暂无切线或探测事件记录。"
+
+msgid "No policy steering rules yet. Traffic follows the default pool or standard route metrics."
+msgstr "尚未配置策略分流规则，流量将遵循默认线路池或系统路由跃点。"
+
+msgid "No pools configured yet. Add a failover or weighted load-balance pool."
+msgstr "尚未配置线路池，可添加主备热切或权重负载均衡池。"
+
+msgid "No services configured yet. Click Add Service to define PPPoE, DHCP, Bridge, or IPTV lines."
+msgstr "尚未配置业务，点击「添加业务」创建 PPPoE、DHCP、桥接或 IPTV 线路。"
+
+msgid "None"
+msgstr "无"
+
+msgid "None (use main route metric)"
+msgstr "无（按主路由表跃点）"
+
+msgid "Offline"
+msgstr "离线"
+
+msgid "Offline Failure Threshold"
+msgstr "离线判定连续失败次数"
+
+msgid "Online"
+msgstr "在线"
+
+msgid "Open QoS v2"
+msgstr "打开 QoS v2"
+
+msgid "Operating Mode"
+msgstr "工作模式"
+
+msgid "Optical Uplink Device"
+msgstr "光纤上行物理口"
+
+msgid "Orchestrator & Health Probe Parameters"
+msgstr "总控与健康探测参数"
+
+msgid "Other"
+msgstr "其他业务"
+
+msgid "PON Uplink & Ecosystem"
+msgstr "PON 光口与生态协同"
+
+msgid "PPPoE Dial (Router)"
+msgstr "PPPoE 拨号（光猫路由）"
+
+msgid "PPPoE Password"
+msgstr "PPPoE 密码"
+
+msgid "PPPoE Username"
+msgstr "PPPoE 账号"
+
+msgid "PPPoE account"
+msgstr "宽带拨号账号"
+
+msgid "PPPoE password"
+msgstr "宽带拨号密码"
+
+msgid "Per-Pkt"
+msgstr "逐包"
+
+msgid "Planned estimate"
+msgstr "规划预估"
+
+msgid "Planned netifd Devices & Interfaces"
+msgstr "规划生成的 netifd 设备与接口"
+
+msgid "Policy"
+msgstr "策略"
+
+msgid "Policy Rules"
+msgstr "策略分流规则"
+
+msgid "Pool"
+msgstr "线路池"
+
+msgid "Pool ID"
+msgstr "线路池标识"
+
+msgid "Pool Mode"
+msgstr "调度模式"
+
+msgid "Pool: "
+msgstr "线路池："
+
+msgid "Port bindings saved. Preview or Apply to activate."
+msgstr "网口绑定已保存，请点击预览或立即应用使其生效。"
+
+msgid "Preview Topology"
+msgstr "预览拓扑与规则"
+
+msgid "Preview nftables"
+msgstr "预览 nftables"
+
+msgid "Primary Failover Pool"
+msgstr "主备宽带池"
+
+msgid "Probe & Rollback"
+msgstr "探测与安全回滚"
+
+msgid "Probe Interval (seconds)"
+msgstr "探测间隔（秒）"
+
+msgid "Probe Method"
+msgstr "探测方式"
+
+msgid "Probe Now"
+msgstr "立即探测"
+
+msgid "Probe Parameters & Safe Rollback"
+msgstr "健康探测参数与安全回滚"
+
+msgid "Probe Targets (comma-separated)"
+msgstr "探测目标（逗号分隔）"
+
+msgid "Probe Timeout (seconds)"
+msgstr "单次探测超时（秒）"
+
+msgid "Protocol"
+msgstr "协议"
+
+msgid "QoS v2 Absent"
+msgstr "未装 QoS v2"
+
+msgid "QoS v2 Isolated"
+msgstr "QoS v2 位段隔离"
+
+msgid "RTL9617C Ecosystem Integration"
+msgstr "RTL9617C 生态协同状态"
+
+msgid "RTL9617C Optical Gateway Control Plane"
+msgstr "RTL9617C 全光网关统一控制面"
+
+msgid "Recent Failover & Probe Events"
+msgstr "最近切换与探测事件日志"
+
+msgid "Reconciling network, firewall, ip rules and nftables..."
+msgstr "正在同步 network、firewall、策略路由与 nftables..."
+
+msgid "Recovery Success Threshold"
+msgstr "恢复判定连续成功次数"
+
+msgid "Reject traffic when all members offline"
+msgstr "全离线时拒绝转发（防泄漏）"
+
+msgid "Rollback & Clean Managed Sections"
+msgstr "一键回滚并清理托管配置"
+
+msgid "Rolled back successfully."
+msgstr "已成功回滚到应用前状态。"
+
+msgid "Routing table 108 reserved for IPTV v2; Multi-WAN uses 120-149"
+msgstr "路由表 108 已预留给 IPTV v2；多线总控使用 120-149"
+
+msgid "Rule"
+msgstr "规则"
+
+msgid "Rule ID"
+msgstr "规则标识"
+
+msgid "Rule Name"
+msgstr "规则名称"
+
+msgid "Running"
+msgstr "运行中"
+
+msgid "SW Offload Fallback"
+msgstr "软件加速回退"
+
+msgid "Safety & Failover Tuning"
+msgstr "安全保护与切换调优"
+
+msgid "Save IP-Set"
+msgstr "保存 IP 集"
+
+msgid "Save Pool"
+msgstr "保存线路池"
+
+msgid "Save Port Bindings"
+msgstr "保存网口绑定"
+
+msgid "Save Rule"
+msgstr "保存规则"
+
+msgid "Save Service"
+msgstr "保存业务"
+
+msgid "Save Settings"
+msgstr "保存设置"
+
+msgid "Save failed"
+msgstr "保存失败"
+
+msgid "Service"
+msgstr "业务"
+
+msgid "Service ID"
+msgstr "业务标识"
+
+msgid "Service Type"
+msgstr "业务类型"
+
+msgid "Services & Port Binding"
+msgstr "业务与端口绑定"
+
+msgid "Session Mode"
+msgstr "会话粘性"
+
+msgid "Set Default Pool"
+msgstr "设为默认池"
+
+msgid "Shared"
+msgstr "互通"
+
+msgid "Snapshot Backup & Safe Rollback"
+msgstr "快照备份与安全回滚"
+
+msgid "Snapshot Ready"
+msgstr "快照已就绪"
+
+msgid "Standby"
+msgstr "待命备线"
+
+msgid "Source IP / CIDR"
+msgstr "源 IP / CIDR"
+
+msgid "Source MAC"
+msgstr "源 MAC 地址"
+
+msgid "State"
+msgstr "状态"
+
+msgid "Static IP (Router)"
+msgstr "静态 IP（光猫路由）"
+
+msgid "Static IPv4"
+msgstr "静态 IPv4 地址"
+
+msgid "Steer LAN Port -> "
+msgstr "路由口分流 → "
+
+msgid "Sticky"
+msgstr "连接粘性"
+
+msgid "Sticky ctmark"
+msgstr "保持连接粘性（ctmark）"
+
+msgid "Stopped"
+msgstr "已停止"
+
+msgid "TCP Connect (host:port)"
+msgstr "TCP 握手探测（主机:端口）"
+
+msgid "Tagged Single-Line Multiplexing (<vid>:<bridge_svc>)"
+msgstr "单线复用 Tagged VLAN（<下游VID>:<桥接业务ID>）"
+
+msgid "Target"
+msgstr "目标出口"
+
+msgid "Target Egress"
+msgstr "目标出口线路"
+
+msgid "Time"
+msgstr "时间"
+
+msgid "Topology & Ruleset Preview"
+msgstr "拓扑与规则集预览"
+
+msgid "Triggered immediate health probe."
+msgstr "已触发立即健康探测。"
+
+msgid "Tune active failover thresholds, hardware flow eviction, and snapshot recovery."
+msgstr "调整主备切换阈值、硬件死流清理与快照回滚策略。"
+
+msgid "Type / Mode"
+msgstr "类型 / 模式"
+
+msgid "Unified broadband multi-dial, mixed bridge/router port binding, health failover with hardware flow eviction, and policy steering."
+msgstr "统一管理宽带多拨、混合桥接与网口单线复用、假通清流热备切换及 0% CPU 策略分流。"
+
+msgid "Unknown"
+msgstr "未知"
+
+msgid "Untagged"
+msgstr "不带标签"
+
+msgid "Untagged Role"
+msgstr "Untagged 主角色"
+
+msgid "Uplink VLAN"
+msgstr "上联 VLAN"
+
+msgid "Uplink VLAN ID"
+msgstr "上联 VLAN ID"
+
+msgid "Usable with tunnels"
+msgstr "开启隧道预留后可用"
+
+msgid "VOIP"
+msgstr "固话语音"
+
+msgid "WAN Services & Hardware Acceleration Status"
+msgstr "上行业务与硬件加速实时状态"
+
+msgid "WAN Services & Port Binding Matrix"
+msgstr "上行业务与物理口绑定矩阵"
+
+msgid "WAN: "
+msgstr "指定宽带："
+
+msgid "Weight / Isolation"
+msgstr "权重 / 隔离"
+
+msgid "Weighted Load Balancing (Sticky)"
+msgstr "按权重负载均衡（连接粘性）"
+
+msgid "Zero-conflict mark mask ready for QoS v2 & DPI"
+msgstr "位段完全隔离，可与 QoS v2 / DPI 无缝共存"
+
+msgid "conntrack CLI is not installed; install conntrack package to enable targeted dead-flow eviction during fake-up failover."
+msgstr "未安装 conntrack 命令行工具；建议安装 conntrack 包以便在假通切线时精准清理故障硬件流。"
+
+msgid "ctmark Bit-Slice Isolation"
+msgstr "ctmark 位段隔离"
+
+msgid "entries"
+msgstr "条"
+
+msgid "macvlan HW Ready"
+msgstr "macvlan 硬件卸载就绪"
+
+msgid "macvlan SW Only"
+msgstr "macvlan 仅软卸载"
+
+msgid "Auto (DHCPv6 / SLAAC)"
+msgstr "自动（DHCPv6 / SLAAC）"
+
+msgid "Claimed as WAN uplink by: "
+msgstr "已被以下业务占用为 WAN 上联口："
+
+msgid "Conflicting downstream port binding detected; click Save Port Bindings to clear it."
+msgstr "检测到冲突的下联口绑定；点击「保存网口绑定」即可自动清除。"
+
+msgid "Default Uplink"
+msgstr "默认上联口"
+
+msgid "Disabled (IPv4 Only)"
+msgstr "禁用（仅 IPv4）"
+
+msgid "Ethernet Port (WAN Uplink)"
+msgstr "电口（用作 WAN 上联）"
+
+msgid "Ethernet WAN selected: this physical port will be automatically detached from br-lan and used for upstream PPPoE / DHCP / Static IP or bridge pass-through. Leave VLAN ID blank for direct untagged upstream devices."
+msgstr "已选择电口做 WAN：该物理口将自动从 br-lan 剥离，用于外接光猫/上级设备的 PPPoE 拨号、DHCP 客户端、静态 IP 或桥接透传。直连无 VLAN 上级设备请将 VLAN ID 留空。"
+
+msgid "IPv6 Mode"
+msgstr "IPv6 模式"
+
+msgid "Optical PON"
+msgstr "光口 PON"
+
+msgid "Uplink Physical Port"
+msgstr "上联物理口"
+
+msgid "Uplink Port / VLAN"
+msgstr "上联口 / VLAN"
+
+msgid "WAN Uplink"
+msgstr "WAN 上联口"
+
+msgid "auto-detached from br-lan"
+msgstr "已自动从 br-lan 剥离"
+
+msgid "Auto (Clone MAC / Hardware for IPTV)"
+msgstr "自动（优先克隆 MAC / IPTV 禁用 DUID）"
+
+msgid "Broadcast DHCP Flag (-B)"
+msgstr "启用广播标志（-B，兼容旧 DHCP 中继）"
+
+msgid "Clone MAC as Option 61 (01 + MAC)"
+msgstr "用克隆 MAC 作为 Option 61（01 + MAC）"
+
+msgid "Custom Option 61 (Client-ID)"
+msgstr "自定义 Option 61（Client-ID）"
+
+msgid "Custom Option 61 (Hex / ASCII)"
+msgstr "自定义 Option 61（Hex / ASCII）"
+
+msgid "DHCP Option 12 (STB Hostname)"
+msgstr "DHCP Option 12（机顶盒主机名）"
+
+msgid "DHCP Option 55 (Request Options)"
+msgstr "DHCP Option 55（请求选项列表）"
+
+msgid "DHCP Option 60 (Raw Hex)"
+msgstr "DHCP Option 60（原始 Hex，覆盖 Vendor ID）"
+
+msgid "DHCP Option 60 (Vendor ID ASCII)"
+msgstr "DHCP Option 60（Vendor ID 字符串）"
+
+msgid "DHCP Option 61 (Client-ID) Mode"
+msgstr "DHCP Option 61（Client-ID）模式"
+
+msgid "Default Route / Policy Table"
+msgstr "启用默认路由与独立分流表"
+
+msgid "Disable Option 61 (-C)"
+msgstr "禁用 Option 61（-C）"
+
+msgid "Hardware MAC (Bypass DUID)"
+msgstr "使用网口硬件 MAC（绕过 OpenWrt DUID）"
+
+msgid "Intranet (Main Tbl)"
+msgstr "内网路由（主表）"
+
+msgid "MAC-Bound IPTV DHCP Presets"
+msgstr "绑定 MAC 的 IPTV DHCP 快捷预设"
+
+msgid "MAC-bound IPTV DHCP: enter the STB MAC in Custom MAC Address above. Option 61 automatically clones that MAC (bypassing OpenWrt DUID), and Default Route / Peer DNS stay off so Option 121/249 IPTV routes never hijack Internet traffic."
+msgstr "绑定 MAC 的 IPTV DHCP 适配：请在上方「自定义 MAC 地址」填入机顶盒 MAC。Option 61 将自动克隆该 MAC（绕过 OpenWrt 默认 DUID），且默认关闭默认路由与对端 DNS，确保 Option 121/249 静态路由不劫持上网流量。"
+
+msgid "Mobile / Generic MAC-DHCP"
+msgstr "移动 / 通用 MAC-DHCP"
+
+msgid "STB hostname or * to omit"
+msgstr "机顶盒主机名，填 * 不发送"
+
+msgid "Static Routes via DHCP Gateway (CIDR)"
+msgstr "通过该 DHCP 网关的静态路由（CIDR）"
+
+msgid "Telecom (CTCIPTV)"
+msgstr "电信（CTCIPTV）"
+
+msgid "Unicom (CUIPTV)"
+msgstr "联通（CUIPTV）"
+
+msgid "Use ISP Peer DNS"
+msgstr "使用运营商下发 DNS"
+
+msgid "Open IPTV v2"
+msgstr "打开 IPTV v2"
+

@@ -1,0 +1,462 @@
+#!/usr/bin/env ucode
+// SPDX-License-Identifier: GPL-2.0-or-later
+// RPCD ucode plugin exposing luci.rtl9617c-multiwan status, topology preview, apply, rollback & failover controls.
+'use strict';
+
+import { access, popen, readfile, writefile } from 'fs';
+import { cursor } from 'uci';
+import * as topo from 'rtl9617c.multiwan_topo';
+import * as nft from 'rtl9617c.multiwan_nft';
+import * as hw from 'rtl9617c.multiwan_hw';
+
+const APPLY_BIN = '/usr/libexec/rtl9617c-multiwan-apply';
+
+function spawn_bg(cmd) {
+	system(['/bin/sh', '-c', '( ' + cmd + ' ) </dev/null >/dev/null 2>&1 &']);
+}
+
+function run_json(args) {
+	let quoted = [];
+	for (let a in args)
+		push(quoted, "'" + replace('' + a, "'", "'\\''") + "'");
+	let p = popen(join(' ', quoted) + ' 2>/dev/null', 'r');
+	if (!p)
+		return { ok: false, error: 'popen failed' };
+	let raw = p.read('all');
+	p.close();
+	if (!raw || trim(raw) == '')
+		return { ok: false, error: 'empty output' };
+	try {
+		return json(raw);
+	} catch (e) {
+		return { ok: false, error: 'invalid json', raw: raw };
+	}
+}
+
+function reload_network_stack(reload_net) {
+	let cmds = [];
+	if (reload_net && access('/etc/init.d/network', 'x'))
+		push(cmds, '/etc/init.d/network reload');
+	if (access('/etc/init.d/firewall', 'x'))
+		push(cmds, '/etc/init.d/firewall reload');
+	if (access('/etc/init.d/rtl9617c-multiwan', 'x'))
+		push(cmds, '/etc/init.d/rtl9617c-multiwan restart');
+	if (length(cmds) > 0) {
+		let body = join('; ', cmds);
+		if (access('/usr/bin/flock', 'x'))
+			spawn_bg('/usr/bin/flock -x /var/run/rtl9617c-multiwan-reload.lock sh -c "' + body + '"');
+		else
+			spawn_bg('sh -c "' + body + '"');
+	}
+}
+
+function build_status(u) {
+	let cfg = topo.load_config(u);
+	let fe_tel = hw.read_fe_telemetry();
+	let pon_tel = hw.read_pon_telemetry(cfg.global.uplink_dev);
+	let qos_syn = hw.read_qos_synergy(u);
+	let iptv_info = topo.inspect_iptv_v2(u);
+	let mv_hw = hw.detect_macvlan_hw_offload(fe_tel, null);
+
+	let env = {
+		present_ports: topo.present_lan_ports(),
+		iptv_v2: iptv_info,
+		qos_v2: qos_syn,
+		unmanaged_network: topo.inspect_unmanaged_network(u),
+		netdevs: hw.read_existing_netdevs(),
+		has_kmod_macvlan: hw.has_kmod_macvlan(),
+		macvlan_hw_offload: mv_hw.supported
+	};
+	let compiled = topo.compile_topology(cfg, env);
+	mv_hw = hw.detect_macvlan_hw_offload(fe_tel, compiled);
+
+	let trackd = hw.read_trackd_state();
+	let netifd = hw.read_netifd_interfaces();
+	let has_snapshot = !!access(topo.SNAPSHOT_PATH, 'r');
+
+	let service_states = [];
+	for (let s in compiled.services) {
+		let meta = compiled.service_meta[s.id] || {};
+		let nif = meta.iface ? (netifd[meta.iface] || null) : null;
+		let nif6 = meta.iface6 ? (netifd[meta.iface6] || null) : null;
+		let trk = (trackd.wans && trackd.wans[s.id]) ? trackd.wans[s.id] : null;
+		let accel = 'inactive';
+		if (s.enabled && cfg.global.enabled) {
+			if (s.mode == 'iptv_v2')
+				accel = 'iptv_v2';
+			else if (s.mode == 'bridge')
+				accel = 'hw_bridge';
+			else if (meta.uses_macvlan)
+				accel = mv_hw.supported ? 'hw_nat' : 'sw_offload';
+			else if (fe_tel.flowtables.hw_offload)
+				accel = 'hw_nat';
+			else
+				accel = 'sw_offload';
+		}
+
+		push(service_states, {
+			id: s.id,
+			name: s.name,
+			enabled: s.enabled,
+			type: s.type,
+			mode: s.mode,
+			uplink_dev: s.uplink_dev,
+			uplink_dev_raw: s.uplink_dev_raw,
+			vid: s.vid,
+			pcp: s.pcp,
+			device: meta.device || '',
+			l3_device: meta.l3_device || '',
+			iface: meta.iface || '',
+			iface6: meta.iface6 || '',
+			defaultroute: s.defaultroute,
+			peerdns: s.peerdns,
+			uses_policy_table: !!meta.uses_policy_table,
+			clientid: meta.clientid || '',
+			table_id: meta.uses_policy_table ? s.table_id : null,
+			mark_id: meta.uses_policy_table ? s.mark_id : null,
+			mark_hex: meta.mark_hex || '',
+			uses_macvlan: !!meta.uses_macvlan,
+			accel: accel,
+			up: nif ? nif.up : false,
+			pending: nif ? !!nif.pending : false,
+			errors: nif ? (nif.errors || []) : [],
+			ipv4: nif ? nif.ipv4 : '',
+			ipv6: (nif && nif.ipv6 != '') ? nif.ipv6 : (nif6 ? nif6.ipv6 : ''),
+			gateway4: nif ? nif.gateway4 : '',
+			uptime: nif ? nif.uptime : 0,
+			health: trk ? trk.status : (nif && nif.up ? 'online' : 'unknown'),
+			latency_ms: trk ? trk.latency_ms : null,
+			loss_pct: trk ? trk.loss_pct : null,
+			fail_streak: trk ? trk.fail_streak : 0
+		});
+	}
+
+	return {
+		ok: true,
+		config: cfg,
+		validation: {
+			ok: compiled.ok,
+			errors: compiled.errors,
+			warnings: compiled.warnings
+		},
+		present_ports: env.present_ports,
+		wan_uplink_ports: compiled.plan.wan_uplink_ports || [],
+		wan_uplink_port_owners: compiled.plan.wan_uplink_port_owners || {},
+		fe_budget: compiled.plan.fe_budget,
+		fe: fe_tel,
+		pon: pon_tel,
+		qos_synergy: qos_syn,
+		iptv_v2: iptv_info,
+		macvlan_hw_offload: mv_hw,
+		trackd: {
+			running: !!trackd.running,
+			updated: trackd.updated || 0,
+			events: trackd.events || []
+		},
+		services: service_states,
+		has_snapshot: has_snapshot,
+		has_conntrack: !!access('/usr/sbin/conntrack', 'x'),
+		has_kmod_macvlan: env.has_kmod_macvlan
+	};
+}
+
+function set_opt(u, sec, key, val) {
+	if (val == null || val === '')
+		u.delete('rtl9617c_multiwan', sec, key);
+	else
+		u.set('rtl9617c_multiwan', sec, key, '' + val);
+}
+
+return {
+	'luci.rtl9617c-multiwan': {
+		status: {
+			call: function() {
+				let u = cursor();
+				return build_status(u);
+			}
+		},
+
+		preview: {
+			call: function() {
+				return run_json([APPLY_BIN, 'preview']);
+			}
+		},
+
+		save_global: {
+			args: { global: {} },
+			call: function(req) {
+				let u = cursor();
+				u.load('rtl9617c_multiwan');
+				if (!u.get('rtl9617c_multiwan', 'global'))
+					u.set('rtl9617c_multiwan', 'global', 'global');
+				let g = (type(req.args.global) == 'object') ? req.args.global : {};
+				let keys_allow = [
+					'enabled', 'uplink_dev', 'manage_firewall',
+					'probe_interval', 'probe_timeout', 'down_threshold', 'up_threshold',
+					'flush_hw_on_failover', 'recover_failback', 'allow_lan_lockout', 'default_pool'
+				];
+				for (let k in keys_allow) {
+					if (exists(g, k))
+						set_opt(u, 'global', k, g[k]);
+				}
+				u.commit('rtl9617c_multiwan');
+				return { ok: true };
+			}
+		},
+
+		save_service: {
+			args: { service: {} },
+			call: function(req) {
+				let s = (type(req.args.service) == 'object') ? req.args.service : {};
+				let sid = topo.valid_id(s.id);
+				if (!sid)
+					return { ok: false, error: 'Invalid service ID (use lowercase letters, digits, underscore)' };
+
+				let u = cursor();
+				u.load('rtl9617c_multiwan');
+				u.set('rtl9617c_multiwan', sid, 'service');
+				let fields = [
+					'enabled', 'name', 'type', 'mode', 'uplink_dev', 'vid', 'pcp', 'macaddr',
+					'username', 'ipaddr', 'netmask', 'gateway', 'mtu', 'ipv6',
+					'defaultroute', 'peerdns',
+					'dhcp_clientid_mode', 'dhcp_clientid', 'dhcp_vendorid', 'dhcp_opt60_hex',
+					'dhcp_hostname', 'dhcp_reqopts', 'dhcp_broadcast', 'dhcp_customroutes',
+					'table_id', 'mark_id', 'weight', 'priority', 'isolate',
+					'probe_enabled', 'probe_method'
+				];
+				for (let f in fields) {
+					if (exists(s, f))
+						set_opt(u, sid, f, s[f]);
+				}
+				/* Preserve existing PPPoE password unless explicitly updated or cleared. */
+				if (exists(s, 'password') && (s.password != '' || s.password_clear))
+					set_opt(u, sid, 'password', s.password);
+
+				if (exists(s, 'dns')) {
+					let dl = topo.as_list(s.dns);
+					if (length(dl) > 0)
+						u.set('rtl9617c_multiwan', sid, 'dns', dl);
+					else
+						u.delete('rtl9617c_multiwan', sid, 'dns');
+				}
+				if (exists(s, 'probe_targets')) {
+					let pl = topo.as_list(s.probe_targets);
+					if (length(pl) > 0)
+						u.set('rtl9617c_multiwan', sid, 'probe_targets', pl);
+					else
+						u.delete('rtl9617c_multiwan', sid, 'probe_targets');
+				}
+				u.commit('rtl9617c_multiwan');
+				return { ok: true, id: sid };
+			}
+		},
+
+		delete_service: {
+			args: { id: '' },
+			call: function(req) {
+				let sid = topo.valid_id(req.args.id);
+				if (!sid)
+					return { ok: false, error: 'Invalid service ID' };
+				let u = cursor();
+				u.load('rtl9617c_multiwan');
+				u.delete('rtl9617c_multiwan', sid);
+				u.commit('rtl9617c_multiwan');
+				return { ok: true, id: sid };
+			}
+		},
+
+		save_port_binds: {
+			args: { port_binds: [] },
+			call: function(req) {
+				let list = (type(req.args.port_binds) == 'array') ? req.args.port_binds : [];
+				let u = cursor();
+				u.load('rtl9617c_multiwan');
+				let old = [];
+				u.foreach('rtl9617c_multiwan', 'port_bind', function(s) {
+					push(old, s['.name']);
+				});
+				for (let o in old)
+					u.delete('rtl9617c_multiwan', o);
+
+				for (let pb in list) {
+					let port = topo.valid_iface_name(pb.port);
+					if (!port)
+						continue;
+					u.set('rtl9617c_multiwan', port, 'port_bind');
+					u.set('rtl9617c_multiwan', port, 'port', port);
+					u.set('rtl9617c_multiwan', port, 'untagged', trim('' + (pb.untagged || 'lan')));
+					let tlist = topo.as_list(pb.tagged);
+					if (length(tlist) > 0)
+						u.set('rtl9617c_multiwan', port, 'tagged', tlist);
+				}
+				u.commit('rtl9617c_multiwan');
+				return { ok: true };
+			}
+		},
+
+		save_pool: {
+			args: { pool: {} },
+			call: function(req) {
+				let p = (type(req.args.pool) == 'object') ? req.args.pool : {};
+				let pid = topo.valid_id(p.id);
+				if (!pid)
+					return { ok: false, error: 'Invalid pool ID' };
+				let u = cursor();
+				u.load('rtl9617c_multiwan');
+				u.set('rtl9617c_multiwan', pid, 'pool');
+				for (let f in ['enabled', 'name', 'policy', 'fallback']) {
+					if (exists(p, f))
+						set_opt(u, pid, f, p[f]);
+				}
+				let mems = topo.as_list(p.members || p.member);
+				if (length(mems) > 0)
+					u.set('rtl9617c_multiwan', pid, 'member', mems);
+				else
+					u.delete('rtl9617c_multiwan', pid, 'member');
+				/* Auto-bind default_pool if currently unset or pointing to a deleted pool. */
+				let cur_def = trim('' + (u.get('rtl9617c_multiwan', 'global', 'default_pool') || ''));
+				if (topo.is_truthy(p.enabled ?? '1') && (cur_def == '' || !u.get('rtl9617c_multiwan', cur_def))) {
+					if (!u.get('rtl9617c_multiwan', 'global'))
+						u.set('rtl9617c_multiwan', 'global', 'global');
+					u.set('rtl9617c_multiwan', 'global', 'default_pool', pid);
+				}
+				u.commit('rtl9617c_multiwan');
+				return { ok: true, id: pid };
+			}
+		},
+
+		delete_pool: {
+			args: { id: '' },
+			call: function(req) {
+				let pid = topo.valid_id(req.args.id);
+				if (!pid)
+					return { ok: false, error: 'Invalid pool ID' };
+				let u = cursor();
+				u.load('rtl9617c_multiwan');
+				u.delete('rtl9617c_multiwan', pid);
+				let cur_def = trim('' + (u.get('rtl9617c_multiwan', 'global', 'default_pool') || ''));
+				if (cur_def == pid)
+					u.delete('rtl9617c_multiwan', 'global', 'default_pool');
+				u.commit('rtl9617c_multiwan');
+				return { ok: true, id: pid };
+			}
+		},
+
+		save_rule: {
+			args: { rule: {} },
+			call: function(req) {
+				let r = (type(req.args.rule) == 'object') ? req.args.rule : {};
+				let rid = topo.valid_id(r.id);
+				if (!rid)
+					return { ok: false, error: 'Invalid rule ID' };
+				let u = cursor();
+				u.load('rtl9617c_multiwan');
+				u.set('rtl9617c_multiwan', rid, 'rule');
+				let fields = [
+					'enabled', 'name', 'family', 'in_port', 'src_ip', 'src_mac',
+					'proto', 'dst_port', 'dst_ip', 'dst_ipset', 'target', 'sticky'
+				];
+				for (let f in fields) {
+					if (exists(r, f))
+						set_opt(u, rid, f, r[f]);
+				}
+				u.commit('rtl9617c_multiwan');
+				return { ok: true, id: rid };
+			}
+		},
+
+		delete_rule: {
+			args: { id: '' },
+			call: function(req) {
+				let rid = topo.valid_id(req.args.id);
+				if (!rid)
+					return { ok: false, error: 'Invalid rule ID' };
+				let u = cursor();
+				u.load('rtl9617c_multiwan');
+				u.delete('rtl9617c_multiwan', rid);
+				u.commit('rtl9617c_multiwan');
+				return { ok: true, id: rid };
+			}
+		},
+
+		save_ipset: {
+			args: { ipset: {} },
+			call: function(req) {
+				let iset = (type(req.args.ipset) == 'object') ? req.args.ipset : {};
+				let isid = topo.valid_id(iset.id);
+				if (!isid)
+					return { ok: false, error: 'Invalid IP-set ID' };
+				let u = cursor();
+				u.load('rtl9617c_multiwan');
+				u.set('rtl9617c_multiwan', isid, 'ipset');
+				for (let f in ['enabled', 'name', 'family']) {
+					if (exists(iset, f))
+						set_opt(u, isid, f, iset[f]);
+				}
+				let ents = topo.as_list(iset.entries || iset.entry);
+				if (length(ents) > 0)
+					u.set('rtl9617c_multiwan', isid, 'entry', ents);
+				else
+					u.delete('rtl9617c_multiwan', isid, 'entry');
+				u.commit('rtl9617c_multiwan');
+				return { ok: true, id: isid };
+			}
+		},
+
+		delete_ipset: {
+			args: { id: '' },
+			call: function(req) {
+				let isid = topo.valid_id(req.args.id);
+				if (!isid)
+					return { ok: false, error: 'Invalid IP-set ID' };
+				let u = cursor();
+				u.load('rtl9617c_multiwan');
+				u.delete('rtl9617c_multiwan', isid);
+				u.commit('rtl9617c_multiwan');
+				return { ok: true, id: isid };
+			}
+		},
+
+		apply: {
+			args: { reload_network: true },
+			call: function(req) {
+				let res = run_json([APPLY_BIN, 'apply']);
+				if (res.ok)
+					reload_network_stack(req.args.reload_network !== false);
+				return res;
+			}
+		},
+
+		rollback: {
+			call: function() {
+				let u = cursor();
+				u.load('rtl9617c_multiwan');
+				u.set('rtl9617c_multiwan', 'global', 'enabled', '0');
+				u.commit('rtl9617c_multiwan');
+				let res = run_json([APPLY_BIN, 'rollback']);
+				if (res.ok)
+					reload_network_stack(true);
+				return res;
+			}
+		},
+
+		flush_wan: {
+			args: { service_id: '' },
+			call: function(req) {
+				let sid = topo.valid_id(req.args.service_id);
+				if (!sid)
+					return { ok: false, error: 'Invalid service ID' };
+				return run_json([APPLY_BIN, 'flush_wan', sid]);
+			}
+		},
+
+		probe_now: {
+			call: function() {
+				/* Signal trackd via trigger file or SIGHUP/USR1 if running. */
+				writefile(topo.STATE_DIR + '/probe.trigger', sprintf('%d\n', time()));
+				system(['/usr/bin/killall', '-USR1', 'rtl9617c-multiwan-trackd']);
+				return { ok: true };
+			}
+		}
+	}
+};
