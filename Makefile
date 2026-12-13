@@ -17,6 +17,7 @@ define Package/luci-app-rtl9617c-multiwan
   DEPENDS:=@TARGET_rtl9617c \
     +luci-base +rpcd-mod-ucode +ucode-mod-fs +ucode-mod-uci +ucode-mod-ubus \
     +ip-full +kmod-macvlan +nftables-json +conntrack
+  URL:=https://github.com/crysister/luci-app-rtl9617c-multiwan
 endef
 
 define Package/luci-app-rtl9617c-multiwan/description

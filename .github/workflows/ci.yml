@@ -1,0 +1,179 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Install build deps for host ucode & gettext
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq cmake libjson-c-dev gettext
+
+      - name: Build host ucode (fs + math), run unit tests, and compile-check ucode files
+        run: |
+          set -euo pipefail
+          tmpdir=$(mktemp -d)
+          trap 'rm -rf "$tmpdir"' EXIT
+          UCODE_SHA="dcfb42fce160eba72cb351875cf3380d6c00270e"
+          git init -q "$tmpdir/ucode"
+          git -C "$tmpdir/ucode" fetch --depth=1 https://github.com/ucode-lang/ucode.git "$UCODE_SHA"
+          git -C "$tmpdir/ucode" checkout -q FETCH_HEAD
+          cmake -S "$tmpdir/ucode" -B "$tmpdir/build" \
+            -DFS_SUPPORT=ON -DMATH_SUPPORT=ON \
+            -DDEBUG_SUPPORT=OFF -DIO_SUPPORT=OFF -DNETADDR_SUPPORT=OFF \
+            -DFFI_SUPPORT=OFF -DUBUS_SUPPORT=OFF -DUCI_SUPPORT=OFF \
+            -DRTNL_SUPPORT=OFF -DNL80211_SUPPORT=OFF -DRESOLV_SUPPORT=OFF \
+            -DSTRUCT_SUPPORT=OFF -DULOOP_SUPPORT=OFF -DLOG_SUPPORT=OFF \
+            -DSOCKET_SUPPORT=OFF -DSERIAL_SUPPORT=OFF -DZLIB_SUPPORT=OFF \
+            -DDIGEST_SUPPORT=OFF -DDIGEST_SUPPORT_EXTENDED=OFF
+          cmake --build "$tmpdir/build" -j"$(nproc)"
+          "$tmpdir/build/ucode" -L "$tmpdir/build/*.so" -L "$PWD/root/usr/share/ucode/*.uc" tests/test_multiwan.uc
+          mkdir -p "$tmpdir/stubs"
+          printf 'export function cursor() { return null; }\n' > "$tmpdir/stubs/uci.uc"
+          for mod in root/usr/share/ucode/rtl9617c/*.uc; do
+            "$tmpdir/build/ucode" -L "$tmpdir/build/*.so" -L "$tmpdir/stubs/*.uc" -L "$PWD/root/usr/share/ucode/*.uc" -cmodule -o "$tmpdir/uc.out" "$mod"
+          done
+          for uc in \
+            root/usr/libexec/rtl9617c-multiwan-apply \
+            root/usr/libexec/rtl9617c-multiwan-trackd \
+            root/usr/share/rpcd/ucode/luci.rtl9617c-multiwan; do
+            "$tmpdir/build/ucode" -L "$tmpdir/build/*.so" -L "$tmpdir/stubs/*.uc" -L "$PWD/root/usr/share/ucode/*.uc" -c -o "$tmpdir/uc.out" "$uc"
+          done
+
+      - name: Validate shell scripts, JS views, JSON, PO parity, CSS, and LuCI E() hygiene
+        run: |
+          set -euo pipefail
+          for s in \
+            root/etc/init.d/rtl9617c-multiwan \
+            root/etc/hotplug.d/iface/80-rtl9617c-multiwan \
+            root/etc/hotplug.d/firewall/80-rtl9617c-multiwan; do
+            sh -n "$s"
+          done
+          for u in root/etc/uci-defaults/*; do
+            [ -f "$u" ] || continue
+            head -n 1 "$u" | grep -q '^#!/bin/sh' || { echo "FAIL: $u must start with #!/bin/sh" >&2; exit 1; }
+            sh -n "$u"
+          done
+          for js in htdocs/luci-static/resources/view/rtl9617c-multiwan/*.js htdocs/luci-static/resources/rtl9617c-multiwan/*.js; do
+            node --check "$js"
+          done
+          msgfmt -c -o /dev/null po/zh_Hans/rtl9617c-multiwan.po
+          python3 - <<'PY'
+          import glob, json, re
+
+          for path in glob.glob("**/*.json", recursive=True):
+              with open(path, encoding="utf-8") as f:
+                  json.load(f)
+
+          def unescape(s):
+              out, i, n = [], 0, len(s)
+              while i < n:
+                  if s[i] == '\\' and i + 1 < n:
+                      c = s[i + 1]
+                      if c == 'u' and i + 5 < n:
+                          out.append(chr(int(s[i + 2:i + 6], 16)))
+                          i += 6
+                          continue
+                      out.append({'n': '\n', 't': '\t', 'r': '\r', '"': '"', "'": "'", '\\': '\\'}.get(c, c))
+                      i += 2
+                  else:
+                      out.append(s[i])
+                      i += 1
+              return ''.join(out)
+
+          str_re = re.compile(r"(?<![A-Za-z0-9_$])_\(\s*('(?:\\.|[^'\\])*'|\"(?:\\.|[^\"\\])*\")")
+          js_keys = set()
+          for path in glob.glob("htdocs/**/*.js", recursive=True):
+              txt = open(path, encoding="utf-8").read()
+              for m in str_re.finditer(txt):
+                  js_keys.add(unescape(m.group(1)[1:-1]))
+
+          menu_titles = set()
+          for mp in glob.glob("root/**/menu.d/*.json", recursive=True):
+              menu_data = json.load(open(mp, encoding="utf-8"))
+              for v in menu_data.values():
+                  if isinstance(v, dict) and "title" in v:
+                      menu_titles.add(v["title"])
+
+          entries, dups, empty, fuzzy = {}, [], [], []
+          cur_id = cur_str = mode = None
+          cur_fuzzy = False
+          pending_fuzzy = False
+          for raw in open("po/zh_Hans/rtl9617c-multiwan.po", encoding="utf-8"):
+              line = raw.strip()
+              if line.startswith('#,'):
+                  if 'fuzzy' in [tok.strip() for tok in line[2:].split(',')]:
+                      pending_fuzzy = True
+                  continue
+              if not line:
+                  continue
+              if line.startswith('#~'):
+                  pending_fuzzy = False
+                  continue
+              if line.startswith('#'):
+                  continue
+              if line.startswith('msgid '):
+                  if cur_id is not None and cur_id != "":
+                      if cur_id in entries:
+                          dups.append(cur_id)
+                      entries[cur_id] = cur_str
+                      if cur_str == "":
+                          empty.append(cur_id)
+                      if cur_fuzzy:
+                          fuzzy.append(cur_id)
+                  cur_id = unescape(line[6:].strip()[1:-1])
+                  cur_str = ""
+                  cur_fuzzy = pending_fuzzy
+                  pending_fuzzy = False
+                  mode = 'id'
+              elif line.startswith('msgstr '):
+                  cur_str = unescape(line[7:].strip()[1:-1])
+                  mode = 'str'
+              elif line.startswith('"'):
+                  val = unescape(line[1:-1])
+                  if mode == 'id':
+                      cur_id += val
+                  elif mode == 'str':
+                      cur_str += val
+          if cur_id is not None and cur_id != "":
+              if cur_id in entries:
+                  dups.append(cur_id)
+              entries[cur_id] = cur_str
+              if cur_str == "":
+                  empty.append(cur_id)
+              if cur_fuzzy:
+                  fuzzy.append(cur_id)
+
+          missing = sorted(k for k in (js_keys | menu_titles) if k not in entries)
+          assert not missing, f"Missing zh_Hans PO keys/menu titles: {missing[:20]}"
+          assert not dups, f"Duplicate PO msgids: {dups[:10]}"
+          assert not empty, f"Empty PO msgstrs: {empty[:10]}"
+          assert not fuzzy, f"Fuzzy PO entries: {fuzzy[:10]}"
+
+          css = open("htdocs/luci-static/resources/rtl9617c-multiwan/common.css", encoding="utf-8").read()
+          assert css.count("{") == css.count("}"), "Unbalanced braces in common.css"
+          assert 'not([data-argon-mode="light"])' not in css, "Regressed dark-mode selector in common.css"
+          assert 'html[data-vt-look-theme]:not([data-darkmode="false"])' in css, "Missing Vantage guard in common.css"
+
+          bad_bool = []
+          for js_path in glob.glob("htdocs/**/*.js", recursive=True):
+              for lineno, line in enumerate(open(js_path, encoding="utf-8"), 1):
+                  m = re.search(r"['\"](checked|selected|disabled)['\"]\s*:\s*([^,}]+)", line)
+                  if m:
+                      expr = m.group(2).strip()
+                      if ": null" not in expr and expr not in ("null", "'checked'", "'selected'", "'disabled'"):
+                          bad_bool.append(f"{js_path}:{lineno}: {m.group(0)}")
+          assert not bad_bool, f"Raw boolean attr passed to LuCI E(): {bad_bool}"
+          print(f"Multi-WAN static checks: PASS ({len(js_keys)} JS keys + {len(menu_titles)} menu titles, {len(entries)} PO entries)")
+          PY
