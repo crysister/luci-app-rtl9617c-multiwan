@@ -12,6 +12,10 @@ Unified **Multi-WAN, Port/VLAN Binding & Hardware-Offload Policy Steering** cont
 - **Health Tracking, Weighted Load Balancing & Policy Steering**: Built-in `rtl9617c-multiwan-trackd` health monitor supporting weighted load balancing, active/standby failover, priority-ordered `main`-table fallback routes, automatic `default_pool` lifecycle management, per-client/port/subnet policy steering, and IPTV v2 handoff.
 - **4-Tab LuCI Cockpit**: Cockpit, Services & Port Binding, Policy & Load Balancing, and Settings with full `zh_Hans` localization and light/dark theme support.
 
+## Documentation
+
+- 📘 **[Setup & Troubleshooting Guide (中文)](docs/SETUP_GUIDE.md)** — Covers same-VLAN multi-dial aggregation, bridge/route hybrids, PON + Ethernet WAN, policy steering, hardware offload verification, and real-world pitfalls.
+
 ## Packages
 
 | Package | Description |
