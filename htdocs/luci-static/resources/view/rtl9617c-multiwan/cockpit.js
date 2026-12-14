@@ -12,7 +12,63 @@ return view.extend({
 
 	load: function() {
 		mw.ensureCss();
-		return Promise.all([ mw.callStatus(), mw.callTelemetry() ]);
+		return Promise.all([ mw.callStatus(), mw.callTelemetry(), mw.callLearnStatus() ]);
+	},
+
+	openPinModal: function(item, st, onDone) {
+		var cfg = (st && st.config) || {};
+		var svcs = (cfg.services || []).filter(function(s) {
+			return s.enabled && (s.mode === 'pppoe' || s.mode === 'dhcp' || s.mode === 'static') && s.defaultroute !== false;
+		});
+		var pools = (cfg.pools || []).filter(function(p) { return p.enabled; });
+		var tgtOpts = [];
+		svcs.forEach(function(s, i) {
+			tgtOpts.push(E('option', { 'value': s.id, 'selected': i === 0 ? 'selected' : null }, _('WAN: ') + (s.name || s.id)));
+		});
+		pools.forEach(function(p) {
+			tgtOpts.push(E('option', { 'value': 'pool:' + p.id }, _('Pool: ') + (p.name || p.id)));
+		});
+		var fTarget = E('select', {}, tgtOpts.length ? tgtOpts : [ E('option', { 'value': '', 'selected': 'selected' }, _('No Routed WAN Available')) ]);
+		var defDom = item.root_domain || (item.host && item.host.indexOf('.') >= 0 && item.host.indexOf(':') < 0 && !/^[0-9./]+$/.test(item.host) ? item.host : '');
+		var defIp = !defDom ? (item.slash24 || item.dst_ip || item.key || '') : '';
+		var fDomain = E('input', { 'type': 'text', 'value': defDom, 'placeholder': 'example.com' });
+		var fDstIp = E('input', { 'type': 'text', 'value': defIp, 'placeholder': '120.55.10.0/24' });
+		var fName = E('input', { 'type': 'text', 'value': _('Pin') + ' ' + (item.app_name || defDom || defIp) });
+		var fSplit = E('input', { 'type': 'checkbox', 'checked': 'checked' });
+
+		ui.showModal(_('Pin as Permanent Explicit Rule (Human Override)'), [
+			E('div', { 'class': 'rtlmw' }, [
+				E('p', { 'class': 'mw-subtitle', 'style': 'margin-bottom:10px' },
+					_('Creates a highest-priority explicit rule at the top of Policy Steering. Explicit rules always override autonomous self-learning.')),
+				E('div', { 'class': 'mw-form-grid' }, [
+					E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Rule Name')), fName ]),
+					E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Target Egress')), fTarget ]),
+					E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Domain Suffix (preferred)')), fDomain ]),
+					E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Or Destination IP / CIDR')), fDstIp ]),
+					E('div', { 'class': 'mw-field', 'style': 'display:flex;align-items:flex-end' }, [
+						E('label', { 'class': 'mw-check' }, [ fSplit, _('Per-WAN Split DNS') ])
+					])
+				]),
+				E('div', { 'class': 'right', 'style': 'margin-top:14px;display:flex;gap:8px;justify-content:flex-end' }, [
+					E('button', { 'class': 'btn cbi-button', 'click': ui.hideModal }, _('Cancel')),
+					E('button', {
+						'class': 'btn cbi-button cbi-button-positive',
+						'click': function() {
+							mw.callPinDiscovery(fDomain.value.trim(), fDstIp.value.trim(), fTarget.value, fName.value.trim(), !!fSplit.checked).then(function(res) {
+								if (!res || !res.ok) {
+									ui.addNotification(null, E('p', (res && res.error) || _('Save failed')), 'error');
+									return;
+								}
+								ui.hideModal();
+								ui.addNotification(null, E('p', _('Pinned permanent explicit rule: ') + res.id), 'info');
+								if (onDone)
+									onDone();
+							});
+						}
+					}, _('Pin Permanent Rule'))
+				])
+			])
+		]);
 	},
 
 	openStickyModal: function(st) {
@@ -206,7 +262,7 @@ return view.extend({
 		]);
 	},
 
-	buildDashboard: function(st, tel, state) {
+	buildDashboard: function(st, tel, lrn, state) {
 		var self = this;
 		var cfg = (st && st.config) || {};
 		var g = cfg.global || {};
@@ -226,6 +282,8 @@ return view.extend({
 		var tPools = (tel && tel.pools) || trk.pools || {};
 		var tNft = (tel && tel.nft) || {};
 		var history = (tel && tel.history) || [];
+		var learnData = lrn || {};
+		var tcn = learnData.tcn || (tel && tel.tcn) || null;
 
 		var routeSvcs = (st.services || []).filter(function(s) {
 			return s.enabled && (s.mode === 'pppoe' || s.mode === 'dhcp' || s.mode === 'static');
@@ -747,6 +805,242 @@ return view.extend({
 			]) : E('div', { 'class': 'mw-empty' }, _('No WAN services configured yet. Open Services & Port Binding to add broadband or IPTV lines.'))
 		]);
 
+		/* 6b. Stage 3 White-Box Self-Learning, 1D-TCN Forecast & Human-in-the-Loop Override Card */
+		var lCounts = learnData.counts || {};
+		var discList = learnData.active_discoveries || [];
+		var learnedList = learnData.learned_records || [];
+		var cdnAlerts = learnData.shared_cdn_alerts || [];
+		var ignoreList = learnData.learn_ignore || g.learn_ignore || [];
+
+		function refreshLearn() {
+			Promise.all([ mw.callStatus(), mw.callLearnStatus() ]).then(function(pair) {
+				if (pair[0] && pair[0].ok) state.status = pair[0];
+				if (pair[1] && pair[1].ok) state.learn = pair[1];
+				self.rerender(state);
+			});
+		}
+
+		var tcnStrip = '';
+		if (g.learn_enabled !== false && g.learn_tcn_enabled !== false) {
+			var tcnWans = (tcn && tcn.wans) || {};
+			var tcnWanBars = wanList.map(function(w) {
+				var tw = tcnWans[w.id];
+				var riskPct = tw ? Math.round((tw.risk || 0) * 100) : null;
+				var fac = tw ? Number(tw.factor || 1).toFixed(2) : '1.00';
+				var toneCls = riskPct == null ? '' : (riskPct >= 70 ? ' is-danger' : (riskPct >= 40 ? ' is-warn' : ' is-good'));
+				return E('div', { 'class': 'mw-port-box', 'style': 'padding:10px 12px' }, [
+					E('div', { 'class': 'mw-ratio-head' }, [
+						E('strong', {}, w.name),
+						E('span', { 'class': 'mw-mono' }, riskPct != null ? (_('6s Risk') + ' ' + riskPct + '% · ×' + fac) : _('Warming up...'))
+					]),
+					E('div', { 'class': 'mw-bar', 'style': 'margin-top:6px' }, [
+						E('div', { 'class': 'mw-bar-fill' + toneCls, 'style': 'width:' + (riskPct != null ? riskPct : 0) + '%' })
+					])
+				]);
+			});
+			tcnStrip = E('div', { 'class': 'mw-sec-box', 'style': 'margin-bottom:14px' }, [
+				E('div', { 'class': 'mw-sec-title' }, [
+					E('span', {}, _('1D-TCN 6s Congestion Forecaster & CBF Safety Shield')),
+					E('div', { 'class': 'mw-actions' }, [
+						mw.badge((tcn && tcn.params ? tcn.params : 362) + ' params · 1.4 KB', 'info'),
+						tcn && tcn.breaker_tripped
+							? mw.badge(_('Circuit Breaker Fallback'), 'warn')
+							: mw.badge(_('CBF Shield Active [0.25x–1.50x]'), 'good'),
+						tcn ? E('span', { 'class': 'mw-mono', 'style': 'color:var(--mw-muted);font-size:11px' },
+							'MAE ' + Number(tcn.rolling_mae || 0).toFixed(3) + ' · ' + _('SGD') + ' ' + (tcn.train_steps || 0) + ' · ' + _('Samples') + ' ' + (tcn.samples || 0)) : ''
+					])
+				]),
+				tcnWanBars.length ? E('div', { 'class': 'mw-form-grid', 'style': 'margin-bottom:0' }, tcnWanBars)
+					: E('div', { 'class': 'mw-kpi-sub', 'style': 'margin:0' }, _('Pretrained 1D-TCN ready — add routed WANs and enable orchestrator to forecast per-WAN congestion.'))
+			]);
+		}
+
+		var learnTabs = [
+			{ id: 'discover', label: _('Live DPI Discovery') + ' (' + discList.length + ')' },
+			{ id: 'learned', label: _('Auto-Learned Decisions') + ' (' + learnedList.length + ')' },
+			{ id: 'cdn', label: _('Shared CDN & Exclusions') + ' (' + cdnAlerts.length + '/' + ignoreList.length + ')' }
+		];
+		var learnTabBar = E('div', { 'class': 'mw-chart-tabs', 'style': 'margin-bottom:12px' }, learnTabs.map(function(tb) {
+			return E('button', {
+				'type': 'button',
+				'class': 'mw-chart-tab' + (state.learnTab === tb.id ? ' is-active' : ''),
+				'click': function() {
+					state.learnTab = tb.id;
+					self.rerender(state);
+				}
+			}, tb.label);
+		}));
+
+		var learnBody;
+		if (state.learnTab === 'learned') {
+			learnBody = learnedList.length ? E('div', { 'class': 'mw-table-wrap', 'style': 'max-height:320px;overflow-y:auto' }, [
+				E('table', { 'class': 'mw-table' }, [
+					E('thead', {}, E('tr', {}, [
+						E('th', {}, _('Type')),
+						E('th', {}, _('Target')),
+						E('th', {}, _('Learned IP / Subnet')),
+						E('th', {}, _('Reason')),
+						E('th', {}, _('TTL')),
+						E('th', {}, _('Human Override'))
+					])),
+					E('tbody', {}, learnedList.map(function(it) {
+						var kTone = it.kind === 'shared_cdn_ip' ? 'warn' : (it.kind === 'slash24' || it.kind === 'affinity' ? 'good' : 'info');
+						return E('tr', {}, [
+							E('td', {}, mw.badge(it.kind, kTone)),
+							E('td', {}, mw.badge(it.target || '-', 'accent')),
+							E('td', { 'class': 'mw-mono' }, it.key || '-'),
+							E('td', { 'style': 'font-size:12px' }, it.reason || '-'),
+							E('td', { 'class': 'mw-mono' }, mw.fmtDuration(it.ttl)),
+							E('td', {}, E('div', { 'class': 'mw-actions' }, [
+								E('button', {
+									'class': 'btn cbi-button',
+									'click': function() { self.openPinModal({ host: it.host, key: it.key }, st, refreshLearn); }
+								}, _('Pin Rule')),
+								E('button', {
+									'class': 'btn cbi-button cbi-button-negative',
+									'click': function() {
+										mw.callIgnoreLearned(it.key).then(function() {
+											ui.addNotification(null, E('p', _('Added to self-learning exclusion list: ') + it.key), 'info');
+											refreshLearn();
+										});
+									}
+								}, _('Ignore'))
+							]))
+						]);
+					}))
+				])
+			]) : E('div', { 'class': 'mw-empty' }, _('No active autonomous decisions yet. As traffic flows through DPI, DoH IPs, safe /24 subnets, P2P endpoints, and low-latency paths appear here transparently.'));
+		} else if (state.learnTab === 'cdn') {
+			var cdnRows = cdnAlerts.map(function(a) {
+				return E('tr', {}, [
+					E('td', { 'class': 'mw-mono' }, a.ip),
+					E('td', { 'class': 'mw-mono' }, (a.hosts || []).join(', ')),
+					E('td', {}, (a.rules || []).map(function(rid) { return mw.badge(rid, 'accent'); })),
+					E('td', {}, mw.badge(_('/24 Banned · TTL 60s · Kill-Switch Shielded'), 'warn')),
+					E('td', {}, E('button', {
+						'class': 'btn cbi-button cbi-button-negative',
+						'click': function() {
+							mw.callIgnoreLearned(a.ip).then(function() {
+								ui.addNotification(null, E('p', _('Excluded Shared CDN IP: ') + a.ip), 'info');
+								refreshLearn();
+							});
+						}
+					}, _('Exclude IP')))
+				]);
+			});
+			var igPills = ignoreList.length ? E('div', { 'class': 'mw-pill-list', 'style': 'margin-top:8px' }, ignoreList.map(function(tok) {
+				return E('span', { 'class': 'mw-chip' }, [
+					E('span', { 'class': 'mw-mono' }, tok),
+					E('button', {
+						'type': 'button',
+						'title': _('Remove'),
+						'click': function() { mw.callUnignoreLearned(tok).then(refreshLearn); }
+					}, '×')
+				]);
+			})) : E('div', { 'class': 'mw-kpi-sub' }, _('No domains or IPs excluded from self-learning.'));
+
+			learnBody = E('div', {}, [
+				E('div', { 'class': 'mw-alert is-info' },
+					_('Shared CDN Guard: when one IP serves multiple distinct root domains across different rules, /24 promotion is automatically blocked, TTL shrinks to 60s, and strict-reject kill-switches skip that IP. For multi-domain Cloudflare Anycast collisions on the same host, use Per-WAN Split DNS or OpenClash Fake-IP.')),
+				cdnRows.length ? E('div', { 'class': 'mw-table-wrap', 'style': 'margin-bottom:12px' }, [
+					E('table', { 'class': 'mw-table' }, [
+						E('thead', {}, E('tr', {}, [
+							E('th', {}, _('Shared CDN IP')),
+							E('th', {}, _('Observed Root Domains')),
+							E('th', {}, _('Affected Rules')),
+							E('th', {}, _('Active Protection')),
+							E('th', {}, _('Action'))
+						])),
+						E('tbody', {}, cdnRows)
+					])
+				]) : E('div', { 'class': 'mw-empty', 'style': 'padding:12px' }, _('No Shared CDN IP collisions detected in the last 30 minutes.')),
+				E('div', { 'class': 'mw-sec-box', 'style': 'margin-bottom:0' }, [
+					E('div', { 'class': 'mw-sec-title' }, E('span', {}, _('Self-Learning Exclusion List (Never Auto-Learned)'))),
+					igPills
+				])
+			]);
+		} else {
+			learnBody = discList.length ? E('div', { 'class': 'mw-table-wrap', 'style': 'max-height:320px;overflow-y:auto' }, [
+				E('table', { 'class': 'mw-table' }, [
+					E('thead', {}, E('tr', {}, [
+						E('th', {}, _('Discovered Domain / App')),
+						E('th', {}, _('Destination IP / Subnet')),
+						E('th', {}, _('Flows / Traffic')),
+						E('th', {}, _('Routing Status')),
+						E('th', {}, _('Human Override'))
+					])),
+					E('tbody', {}, discList.slice(0, 40).map(function(d) {
+						var stBadges = [];
+						if (d.matched_rule) stBadges.push(mw.badge(d.matched_rule + ' -> ' + d.matched_target, 'good'));
+						else stBadges.push(mw.badge(_('Default Pool'), ''));
+						if (d.shared_cdn) stBadges.push(mw.badge(_('Shared CDN'), 'warn'));
+						if (d.ignored) stBadges.push(mw.badge(_('Ignored'), 'danger'));
+						var igKey = d.root_domain || d.dst_ip;
+						return E('tr', {}, [
+							E('td', {}, [
+								E('strong', {}, d.host || d.app_name || '-'),
+								E('div', { 'class': 'mw-mono', 'style': 'color:var(--mw-muted);font-size:11px' },
+									(d.app_name ? (d.app_name + ' · ') : '') + (d.source || 'dpi'))
+							]),
+							E('td', { 'class': 'mw-mono' }, [
+								E('div', {}, d.dst_ip || '-'),
+								d.slash24 ? E('div', { 'style': 'color:var(--mw-muted);font-size:11px' }, d.slash24) : ''
+							]),
+							E('td', { 'class': 'mw-mono' }, d.flows + ' · ' + mw.fmtBytes(d.bytes)),
+							E('td', {}, E('div', { 'style': 'display:flex;gap:4px;flex-wrap:wrap' }, stBadges)),
+							E('td', {}, E('div', { 'class': 'mw-actions' }, [
+								E('button', {
+									'class': 'btn cbi-button',
+									'click': function() { self.openPinModal(d, st, refreshLearn); }
+								}, _('Pin Rule')),
+								igKey ? E('button', {
+									'class': 'btn cbi-button cbi-button-negative',
+									'click': function() {
+										mw.callIgnoreLearned(igKey).then(function() {
+											ui.addNotification(null, E('p', _('Added to self-learning exclusion list: ') + igKey), 'info');
+											refreshLearn();
+										});
+									}
+								}, _('Ignore')) : ''
+							]))
+						]);
+					}))
+				])
+			]) : E('div', { 'class': 'mw-empty' }, _('No live DPI flows discovered yet (requires rtl9617c-dpi kernel module).'));
+		}
+
+		var learnCard = E('div', { 'class': 'mw-card' }, [
+			E('div', { 'class': 'mw-card-head' }, [
+				E('h3', { 'class': 'mw-card-title' }, _('Autonomous Self-Learning, 1D-TCN & Human-in-the-Loop Discovery')),
+				E('div', { 'class': 'mw-actions' }, [
+					mw.badge(g.learn_enabled !== false ? _('Auto-Learning On') : _('Auto-Learning Paused'), g.learn_enabled !== false ? 'good' : 'warn'),
+					cdnAlerts.length ? mw.badge(cdnAlerts.length + ' ' + _('Shared CDN Alerts'), 'warn') : '',
+					E('button', {
+						'class': 'btn cbi-button',
+						'click': function() {
+							mw.callClearLearned().then(function() {
+								ui.addNotification(null, E('p', _('Cleared all autonomous learned sets.')), 'info');
+								refreshLearn();
+							});
+						}
+					}, _('Clear Learned')),
+					E('button', {
+						'class': 'btn cbi-button',
+						'click': function() {
+							mw.callResetTcn().then(function() {
+								ui.addNotification(null, E('p', _('Reset 1D-TCN weights to pretrained base.')), 'info');
+								refreshLearn();
+							});
+						}
+					}, _('Reset 1D-TCN')),
+					E('a', { 'class': 'btn cbi-button', 'href': L.url('admin/onu/multiwan/settings') }, _('Learning Settings'))
+				])
+			]),
+			tcnStrip,
+			learnTabBar,
+			learnBody
+		]);
+
 		/* 7. Failover, Overflow & Probe Events */
 		var evRows = [];
 		(trk.events || []).slice().reverse().slice(0, 15).forEach(function(ev) {
@@ -776,25 +1070,28 @@ return view.extend({
 			]) : E('div', { 'class': 'mw-empty' }, _('No failover events recorded yet.'))
 		]);
 
-		return E('div', {}, alerts.concat([kpis, dashSplit, pipeCard, ruleCard, svcCard, synergyCard, evCard]));
+		return E('div', {}, alerts.concat([kpis, dashSplit, pipeCard, learnCard, ruleCard, svcCard, synergyCard, evCard]));
 	},
 
 	rerender: function(state) {
 		if (!state.bodySlot)
 			return;
 		state.bodySlot.innerHTML = '';
-		state.bodySlot.appendChild(this.buildDashboard(state.status, state.telemetry, state));
+		state.bodySlot.appendChild(this.buildDashboard(state.status, state.telemetry, state.learn, state));
 	},
 
 	render: function(initial) {
 		var self = this;
 		var st0 = (initial && initial[0]) || {};
 		var tel0 = (initial && initial[1]) || {};
+		var lrn0 = (initial && initial[2]) || {};
 		var g = (st0.config && st0.config.global) || {};
 		var state = {
 			status: st0,
 			telemetry: tel0,
+			learn: lrn0,
 			metric: 'rx',
+			learnTab: 'discover',
 			tick: 0,
 			bodySlot: E('div')
 		};
@@ -817,15 +1114,17 @@ return view.extend({
 			state.tick++;
 			var needFull = (state.tick % 5 === 0);
 			var req = needFull
-				? Promise.all([ mw.callStatus(), mw.callTelemetry() ])
-				: mw.callTelemetry().then(function(t) { return [ state.status, t ]; });
-			return req.then(function(pair) {
-				if (pair[0] && pair[0].ok)
-					state.status = pair[0];
-				if (pair[1] && pair[1].ok)
-					state.telemetry = pair[1];
+				? Promise.all([ mw.callStatus(), mw.callTelemetry(), mw.callLearnStatus() ])
+				: mw.callTelemetry().then(function(t) { return [ state.status, t, state.learn ]; });
+			return req.then(function(triple) {
+				if (triple[0] && triple[0].ok)
+					state.status = triple[0];
+				if (triple[1] && triple[1].ok)
+					state.telemetry = triple[1];
+				if (triple[2] && triple[2].ok)
+					state.learn = triple[2];
 				self.rerender(state);
-			});
+			}, function() {});
 		}, pollSec);
 
 		return E('div', { 'class': 'rtlmw' }, [

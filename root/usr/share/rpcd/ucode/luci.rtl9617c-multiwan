@@ -9,6 +9,7 @@ import * as topo from 'rtl9617c.multiwan_topo';
 import * as nft from 'rtl9617c.multiwan_nft';
 import * as hw from 'rtl9617c.multiwan_hw';
 import * as catalog_mod from 'rtl9617c.multiwan_catalog';
+import * as learn from 'rtl9617c.multiwan_learn';
 
 const APPLY_BIN = '/usr/libexec/rtl9617c-multiwan-apply';
 
@@ -421,11 +422,25 @@ return {
 					'probe_interval', 'probe_timeout', 'down_threshold', 'up_threshold',
 					'flush_hw_on_failover', 'recover_failback', 'allow_lan_lockout', 'default_pool',
 					'telemetry_interval', 'proxy_compat', 'proxy_outbound_mark', 'proxy_outbound_target',
-					'p2p_accel_enabled', 'p2p_accel_pool'
+					'p2p_accel_enabled', 'p2p_accel_pool',
+					'learn_enabled', 'learn_dpi_backfill', 'learn_slash24_promote',
+					'learn_elephant_p2p', 'learn_tcn_enabled', 'learn_tcn_finetune', 'learn_affinity_probe'
 				];
 				for (let k in keys_allow) {
 					if (exists(g, k))
 						set_opt(u, 'global', k, g[k]);
+				}
+				if (exists(g, 'learn_ignore')) {
+					let ig_list = [];
+					for (let x in topo.as_list(g.learn_ignore)) {
+						let v = trim('' + (x ?? ''));
+						if (v != '')
+							push(ig_list, v);
+					}
+					if (length(ig_list) > 0)
+						u.set('rtl9617c_multiwan', 'global', 'learn_ignore', ig_list);
+					else
+						u.delete('rtl9617c_multiwan', 'global', 'learn_ignore');
 				}
 				u.commit('rtl9617c_multiwan');
 				return { ok: true };
@@ -818,6 +833,132 @@ return {
 					skipped: parsed.skipped,
 					isps: catalog_mod.inspect_isp_db()
 				};
+			}
+		},
+
+		learn_status: {
+			call: function() {
+				let u = cursor();
+				let cfg = topo.load_config(u);
+				let st = hw.read_learn_state();
+				if (st && st.ok && (time() - (st.updated || 0)) <= 30) {
+					st.learn_ignore = cfg.global.learn_ignore || [];
+					return st;
+				}
+				/* Live read-only discovery fallback even when trackd or orchestrator is idle */
+				let compiled = topo.compile_topology(cfg, {
+					present_ports: topo.present_lan_ports(),
+					iptv_v2: topo.inspect_iptv_v2(u),
+					qos_v2: topo.inspect_qos_v2(u)
+				});
+				let app_cat = catalog_mod.load_app_catalog();
+				let mem = learn.make_learn_memory();
+				let raw_flows = access(learn.DPI_FLOWS_PROC, 'r') ? readfile(learn.DPI_FLOWS_PROC) : null;
+				let raw_audit = access(learn.DPI_AUDIT_LOG, 'r') ? readfile(learn.DPI_AUDIT_LOG) : null;
+				let flows = learn.parse_dpi_flows(raw_flows, 512);
+				let delta = learn.parse_audit_log_delta(raw_audit, 0, 120);
+				mem.recent_events = delta.events;
+				let snap = learn.build_discovery_snapshot(mem, flows, compiled, cfg, app_cat, null, time());
+				snap.learn_enabled = !!cfg.global.learn_enabled;
+				snap.tcn_enabled = !!(cfg.global.learn_enabled && cfg.global.learn_tcn_enabled);
+				snap.tcn_available = !!access(learn.TCN_BIN, 'x');
+				snap.tcn_factors = {};
+				snap.learn_ignore = cfg.global.learn_ignore || [];
+				return snap;
+			}
+		},
+
+		pin_discovery: {
+			args: { domain: '', dst_ip: '', target: '', name: '', split_dns: true },
+			call: function(req) {
+				let tgt = trim('' + (req.args.target ?? ''));
+				if (tgt == '')
+					return { ok: false, error: 'Target WAN or pool is required' };
+				let dom = catalog_mod.valid_domain(req.args.domain || '');
+				let dip = topo.valid_ipv4_cidr(req.args.dst_ip || '');
+				if (!dom && !dip)
+					return { ok: false, error: 'Valid domain or IPv4/CIDR required' };
+
+				let base_slug = lc(replace(dom || dip, /[^a-zA-Z0-9]/g, '_'));
+				let rid = 'pin_' + substr(base_slug, 0, 14);
+				rid = replace(rid, /_+$/, '');
+				if (!topo.valid_id(rid))
+					rid = 'pin_' + (time() % 100000);
+
+				let u = cursor();
+				u.load('rtl9617c_multiwan');
+				u.set('rtl9617c_multiwan', rid, 'rule');
+				u.set('rtl9617c_multiwan', rid, 'enabled', '1');
+				u.set('rtl9617c_multiwan', rid, 'name', trim('' + (req.args.name || ('Pin ' + (dom || dip)))));
+				u.set('rtl9617c_multiwan', rid, 'family', dom ? 'both' : 'ipv4');
+				u.set('rtl9617c_multiwan', rid, 'proto', 'any');
+				u.set('rtl9617c_multiwan', rid, 'target', tgt);
+				u.set('rtl9617c_multiwan', rid, 'sticky', '1');
+				u.set('rtl9617c_multiwan', rid, 'on_offline', 'fallback');
+				if (dom) {
+					u.set('rtl9617c_multiwan', rid, 'match_domains', [dom]);
+					u.set('rtl9617c_multiwan', rid, 'split_dns', req.args.split_dns !== false ? '1' : '0');
+				} else {
+					u.set('rtl9617c_multiwan', rid, 'dst_ip', dip);
+				}
+				/* Place human-pinned rule at the top (highest priority) */
+				u.reorder('rtl9617c_multiwan', rid, 0);
+				u.commit('rtl9617c_multiwan');
+
+				let cfg = topo.load_config(u);
+				if (cfg.global.enabled)
+					run_json([APPLY_BIN, 'reload_rules']);
+				return { ok: true, id: rid, target: tgt };
+			}
+		},
+
+		ignore_learned: {
+			args: { entry: '' },
+			call: function(req) {
+				let raw = lc(trim('' + (req.args.entry ?? '')));
+				let tok = topo.valid_ipv4_cidr(raw) || catalog_mod.valid_domain(raw);
+				if (!tok)
+					return { ok: false, error: 'Invalid domain or IPv4/CIDR to ignore' };
+				let u = cursor();
+				u.load('rtl9617c_multiwan');
+				if (!u.get('rtl9617c_multiwan', 'global'))
+					u.set('rtl9617c_multiwan', 'global', 'global');
+				let cur = topo.as_list(u.get('rtl9617c_multiwan', 'global', 'learn_ignore'));
+				if (index(cur, tok) < 0)
+					push(cur, tok);
+				u.set('rtl9617c_multiwan', 'global', 'learn_ignore', cur);
+				u.commit('rtl9617c_multiwan');
+				run_json([APPLY_BIN, 'evict_learned', tok]);
+				return { ok: true, entry: tok, learn_ignore: cur };
+			}
+		},
+
+		unignore_learned: {
+			args: { entry: '' },
+			call: function(req) {
+				let tok = lc(trim('' + (req.args.entry ?? '')));
+				let u = cursor();
+				u.load('rtl9617c_multiwan');
+				let cur = topo.as_list(u.get('rtl9617c_multiwan', 'global', 'learn_ignore'));
+				let next = filter(cur, x => lc(trim('' + x)) != tok);
+				if (length(next) > 0)
+					u.set('rtl9617c_multiwan', 'global', 'learn_ignore', next);
+				else
+					u.delete('rtl9617c_multiwan', 'global', 'learn_ignore');
+				u.commit('rtl9617c_multiwan');
+				return { ok: true, learn_ignore: next };
+			}
+		},
+
+		clear_learned: {
+			call: function() {
+				return run_json([APPLY_BIN, 'clear_learned']);
+			}
+		},
+
+		reset_tcn: {
+			call: function() {
+				return run_json([APPLY_BIN, 'reset_tcn']);
 			}
 		},
 

@@ -322,16 +322,30 @@ export function detect_macvlan_hw_offload(fe_tel, compiled) {
 export function read_trackd_state() {
 	let raw = readfile(topo.TRACKD_STATE_PATH);
 	if (!raw || trim(raw) == '')
-		return { running: false, updated: 0, wans: {}, pools: {}, events: [] };
+		return { running: false, updated: 0, wans: {}, pools: {}, tcn_factors: {}, events: [] };
 	try {
 		let st = json(raw);
 		if (type(st) == 'object') {
 			if (!st.pools)
 				st.pools = {};
+			if (!st.tcn_factors)
+				st.tcn_factors = {};
 			return st;
 		}
 	} catch (e) {}
-	return { running: false, updated: 0, wans: {}, pools: {}, events: [] };
+	return { running: false, updated: 0, wans: {}, pools: {}, tcn_factors: {}, events: [] };
+}
+
+export function read_learn_state() {
+	let raw = readfile(topo.STATE_DIR + '/learn_state.json');
+	if (!raw || trim(raw) == '')
+		return null;
+	try {
+		let st = json(raw);
+		if (type(st) == 'object')
+			return st;
+	} catch (e) {}
+	return null;
 }
 
 export function read_telemetry_state() {
@@ -411,12 +425,15 @@ export function parse_nft_telemetry_json(raw, opts) {
 		p2p_counters: { packets: 0, bytes: 0 },
 		proxy_out_counters: {},
 		split_dns_counters: {},
+		affinity_counters: {},
 		sticky_counts: {},
 		sticky_total: 0,
 		p2p_ep_count: 0,
 		dom_set_counts: {},
 		dom_set_total: 0,
 		dom_set_ips: {},
+		dom24_set_counts: {},
+		affinity_set_counts: {},
 		isp_set_counts: {},
 		sticky_entries: [],
 		sticky_index: {}
@@ -468,6 +485,8 @@ export function parse_nft_telemetry_json(raw, opts) {
 				add_counter(res.proxy_out_counters, parts[2], ctr.packets, ctr.bytes);
 			} else if (kind == 'split_dns' && parts[2]) {
 				add_counter(res.split_dns_counters, parts[2], ctr.packets, ctr.bytes);
+			} else if (kind == 'affinity' && parts[2]) {
+				add_counter(res.affinity_counters, parts[2], ctr.packets, ctr.bytes);
 			}
 			continue;
 		}
@@ -498,6 +517,16 @@ export function parse_nft_telemetry_json(raw, opts) {
 							res.dom_set_ips[drid][lc(raw_val)] = true;
 					}
 				}
+				continue;
+			}
+			let dm24 = match(sname, /^mwan_dom24_([a-z][a-z0-9_]*)_v4$/);
+			if (dm24) {
+				res.dom24_set_counts[dm24[1]] = cnt;
+				continue;
+			}
+			let afm = match(sname, /^mwan_affinity_([a-z][a-z0-9_]*)_v4$/);
+			if (afm) {
+				res.affinity_set_counts[afm[1]] = cnt;
 				continue;
 			}
 			let im = match(sname, /^mwan_isp_([a-z0-9_]+)_v4$/);

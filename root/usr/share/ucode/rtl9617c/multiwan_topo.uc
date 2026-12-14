@@ -552,7 +552,15 @@ export function load_config(u) {
 			proxy_outbound_mark: '',
 			proxy_outbound_target: '',
 			p2p_accel_enabled: false,
-			p2p_accel_pool: ''
+			p2p_accel_pool: '',
+			learn_enabled: true,
+			learn_dpi_backfill: true,
+			learn_slash24_promote: true,
+			learn_elephant_p2p: true,
+			learn_tcn_enabled: true,
+			learn_tcn_finetune: true,
+			learn_affinity_probe: false,
+			learn_ignore: []
 		},
 		services: [],
 		port_binds: [],
@@ -582,6 +590,14 @@ export function load_config(u) {
 	cfg.global.proxy_outbound_target = trim('' + (g.proxy_outbound_target ?? ''));
 	cfg.global.p2p_accel_enabled = is_truthy(g.p2p_accel_enabled ?? '0');
 	cfg.global.p2p_accel_pool = trim('' + (g.p2p_accel_pool ?? ''));
+	cfg.global.learn_enabled = is_truthy(g.learn_enabled ?? '1');
+	cfg.global.learn_dpi_backfill = is_truthy(g.learn_dpi_backfill ?? '1');
+	cfg.global.learn_slash24_promote = is_truthy(g.learn_slash24_promote ?? '1');
+	cfg.global.learn_elephant_p2p = is_truthy(g.learn_elephant_p2p ?? '1');
+	cfg.global.learn_tcn_enabled = is_truthy(g.learn_tcn_enabled ?? '1');
+	cfg.global.learn_tcn_finetune = is_truthy(g.learn_tcn_finetune ?? '1');
+	cfg.global.learn_affinity_probe = is_truthy(g.learn_affinity_probe ?? '0');
+	cfg.global.learn_ignore = as_list(g.learn_ignore);
 
 	u.foreach('rtl9617c_multiwan', 'service', function(s) {
 		let stype = s.type || 'internet';

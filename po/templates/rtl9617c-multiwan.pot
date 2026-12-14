@@ -1521,3 +1521,201 @@ msgstr ""
 
 msgid "prefixes for "
 msgstr ""
+
+msgid "/24 Banned · TTL 60s · Kill-Switch Shielded"
+msgstr ""
+
+msgid "1D-TCN 6s Congestion Forecaster & CBF Safety Shield"
+msgstr ""
+
+msgid "6s Risk"
+msgstr ""
+
+msgid "Action"
+msgstr ""
+
+msgid "Active Protection"
+msgstr ""
+
+msgid "Added to self-learning exclusion list: "
+msgstr ""
+
+msgid "Affected Rules"
+msgstr ""
+
+msgid "All autonomous decisions use bounded TTL nftables dynamic sets and are strictly subordinate to your explicit Policy Steering rules (human-in-the-loop override)."
+msgstr ""
+
+msgid "Auto-Learned Decisions"
+msgstr ""
+
+msgid "Auto-Learning On"
+msgstr ""
+
+msgid "Auto-Learning Paused"
+msgstr ""
+
+msgid "Autonomous Self-Learning & 1D-TCN Congestion Forecaster"
+msgstr ""
+
+msgid "Autonomous Self-Learning, 1D-TCN & Human-in-the-Loop Discovery"
+msgstr ""
+
+msgid "CBF Shield Active [0.25x–1.50x]"
+msgstr ""
+
+msgid "Circuit Breaker Fallback"
+msgstr ""
+
+msgid "Clear Learned"
+msgstr ""
+
+msgid "Cleared all autonomous learned sets."
+msgstr ""
+
+msgid "Creates a highest-priority explicit rule at the top of Policy Steering. Explicit rules always override autonomous self-learning."
+msgstr ""
+
+msgid "Default Pool"
+msgstr ""
+
+msgid "Destination IP / Subnet"
+msgstr ""
+
+msgid "Discovered Domain / App"
+msgstr ""
+
+msgid "Domain Suffix (preferred)"
+msgstr ""
+
+msgid "Enable Autonomous Self-Learning Engine (Master Switch)"
+msgstr ""
+
+msgid "Exclude IP"
+msgstr ""
+
+msgid "Excluded Shared CDN IP: "
+msgstr ""
+
+msgid "Flows / Traffic"
+msgstr ""
+
+msgid "Human Override"
+msgstr ""
+
+msgid "Ignore"
+msgstr ""
+
+msgid "Ignored"
+msgstr ""
+
+msgid "L1 · Auto-Promote Clean Non-CDN /24 Subnets (>=3 nodes in 10m -> 6h TTL)"
+msgstr ""
+
+msgid "L1 · DPI Incremental DoH/SNI Backfill & Shared CDN IP Collision Guard (bans /24 & shrinks TTL to 60s on shared CDN IPs)"
+msgstr ""
+
+msgid "L2 · Elephant Multi-Thread Download Auto-Aggregation (>=4 flows & >=2 MiB -> P2P Pool, Finance/Banking Excluded)"
+msgstr ""
+
+msgid "L3 · Active Low-Budget Hot-/24 RTT WAN Affinity Probing (<=3 probes/min, >15ms advantage × 2 wins -> 24h TTL)"
+msgstr ""
+
+msgid "L3 · Idle-Time L2-Anchored Self-Supervised Fine-Tuning (runs only when 1m CPU load < 0.35, RAM-only ring buffer)"
+msgstr ""
+
+msgid "L3 · Pure-C11 Pretrained 1D-TCN 6s Congestion Forecaster (362 params, CBF shield [0.25x–1.50x], 10% deadband, MAE circuit breaker)"
+msgstr ""
+
+msgid "Learned IP / Subnet"
+msgstr ""
+
+msgid "Learning Settings"
+msgstr ""
+
+msgid "Live DPI Discovery"
+msgstr ""
+
+msgid "No Routed WAN Available"
+msgstr ""
+
+msgid "No Shared CDN IP collisions detected in the last 30 minutes."
+msgstr ""
+
+msgid "No active autonomous decisions yet. As traffic flows through DPI, DoH IPs, safe /24 subnets, P2P endpoints, and low-latency paths appear here transparently."
+msgstr ""
+
+msgid "No domains or IPs excluded from self-learning."
+msgstr ""
+
+msgid "No live DPI flows discovered yet (requires rtl9617c-dpi kernel module)."
+msgstr ""
+
+msgid "Observed Root Domains"
+msgstr ""
+
+msgid "Or Destination IP / CIDR"
+msgstr ""
+
+msgid "Pin"
+msgstr ""
+
+msgid "Pin Permanent Rule"
+msgstr ""
+
+msgid "Pin Rule"
+msgstr ""
+
+msgid "Pin as Permanent Explicit Rule (Human Override)"
+msgstr ""
+
+msgid "Pinned permanent explicit rule: "
+msgstr ""
+
+msgid "Pretrained 1D-TCN ready — add routed WANs and enable orchestrator to forecast per-WAN congestion."
+msgstr ""
+
+msgid "Reason"
+msgstr ""
+
+msgid "Reset 1D-TCN"
+msgstr ""
+
+msgid "Reset 1D-TCN weights to pretrained base."
+msgstr ""
+
+msgid "Routing Status"
+msgstr ""
+
+msgid "SGD"
+msgstr ""
+
+msgid "Samples"
+msgstr ""
+
+msgid "Self-Learning Exclusion List (Never Auto-Learned)"
+msgstr ""
+
+msgid "Self-Learning Exclusion List (domains, IPs or /24 CIDRs, one per line)"
+msgstr ""
+
+msgid "Shared CDN"
+msgstr ""
+
+msgid "Shared CDN & Exclusions"
+msgstr ""
+
+msgid "Shared CDN Alerts"
+msgstr ""
+
+msgid "Shared CDN Guard: when one IP serves multiple distinct root domains across different rules, /24 promotion is automatically blocked, TTL shrinks to 60s, and strict-reject kill-switches skip that IP. For multi-domain Cloudflare Anycast collisions on the same host, use Per-WAN Split DNS or OpenClash Fake-IP."
+msgstr ""
+
+msgid "Shared CDN IP"
+msgstr ""
+
+msgid "Type"
+msgstr ""
+
+msgid "Warming up..."
+msgstr ""

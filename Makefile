@@ -1,12 +1,25 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-rtl9617c-multiwan
-PKG_VERSION:=2.1.0
+PKG_VERSION:=2.2.0
 PKG_RELEASE:=1
 PKG_LICENSE:=GPL-2.0-or-later
 PKG_BUILD_DEPENDS:=luci-base/host
 
 include $(INCLUDE_DIR)/package.mk
+
+define Package/rtl9617c-mwan-tcn
+  SECTION:=net
+  CATEGORY:=Network
+  TITLE:=RTL9617C Multi-WAN 1D-TCN congestion forecaster (pure C11)
+  DEPENDS:=@TARGET_rtl9617c
+endef
+
+define Package/rtl9617c-mwan-tcn/description
+  Zero-dependency pure C11 362-parameter (1.4 KB) pretrained 1D-TCN congestion
+  forecaster with idle-time L2-anchored self-supervised fine-tuning and 3-layer
+  CBF safety shield for RTL9617C Multi-WAN adaptive load balancing.
+endef
 
 define Package/luci-app-rtl9617c-multiwan
   SECTION:=luci
@@ -16,7 +29,7 @@ define Package/luci-app-rtl9617c-multiwan
   PKGARCH:=all
   DEPENDS:=@TARGET_rtl9617c \
     +luci-base +rpcd-mod-ucode +ucode-mod-fs +ucode-mod-uci +ucode-mod-ubus \
-    +ip-full +kmod-macvlan +nftables-json +conntrack
+    +ip-full +kmod-macvlan +nftables-json +conntrack +rtl9617c-mwan-tcn
   URL:=https://github.com/crysister/luci-app-rtl9617c-multiwan
 endef
 
@@ -40,7 +53,21 @@ define Package/luci-i18n-rtl9617c-multiwan-zh-cn
   DEPENDS:=+luci-app-rtl9617c-multiwan
 endef
 
+define Build/Prepare
+	mkdir -p $(PKG_BUILD_DIR)/src
+	$(CP) ./src/. $(PKG_BUILD_DIR)/src/
+endef
+
 define Build/Compile
+	$(TARGET_CC) $(TARGET_CFLAGS) $(TARGET_LDFLAGS) \
+		-std=gnu11 -O2 -Wall -Wextra -Werror \
+		-o $(PKG_BUILD_DIR)/rtl9617c-mwan-tcn \
+		$(PKG_BUILD_DIR)/src/mwan-tcn.c -lm
+endef
+
+define Package/rtl9617c-mwan-tcn/install
+	$(INSTALL_DIR) $(1)/usr/sbin
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/rtl9617c-mwan-tcn $(1)/usr/sbin/rtl9617c-mwan-tcn
 endef
 
 define Package/luci-app-rtl9617c-multiwan/install
@@ -61,6 +88,7 @@ define Package/luci-app-rtl9617c-multiwan/install
 	$(INSTALL_DATA) ./root/usr/share/ucode/rtl9617c/multiwan_hw.uc $(1)/usr/share/ucode/rtl9617c/multiwan_hw.uc
 	$(INSTALL_DATA) ./root/usr/share/ucode/rtl9617c/multiwan_track.uc $(1)/usr/share/ucode/rtl9617c/multiwan_track.uc
 	$(INSTALL_DATA) ./root/usr/share/ucode/rtl9617c/multiwan_catalog.uc $(1)/usr/share/ucode/rtl9617c/multiwan_catalog.uc
+	$(INSTALL_DATA) ./root/usr/share/ucode/rtl9617c/multiwan_learn.uc $(1)/usr/share/ucode/rtl9617c/multiwan_learn.uc
 
 	$(INSTALL_DIR) $(1)/usr/share/rtl9617c-multiwan/isp
 	$(INSTALL_DATA) ./root/usr/share/rtl9617c-multiwan/isp/*.cidr $(1)/usr/share/rtl9617c-multiwan/isp/
@@ -112,5 +140,6 @@ define Package/luci-i18n-rtl9617c-multiwan-zh-cn/install
 		$(1)/usr/lib/lua/luci/i18n/rtl9617c-multiwan.zh-cn.lmo
 endef
 
+$(eval $(call BuildPackage,rtl9617c-mwan-tcn))
 $(eval $(call BuildPackage,luci-app-rtl9617c-multiwan))
 $(eval $(call BuildPackage,luci-i18n-rtl9617c-multiwan-zh-cn))

@@ -4,11 +4,13 @@
 // & fake-up hardware flow eviction daemon for RTL9617C Multi-WAN v2.0.
 'use strict';
 
-import { access, mkdir, popen, rename, unlink, writefile } from 'fs';
+import { access, mkdir, popen, readfile, rename, unlink, writefile } from 'fs';
 import { cursor } from 'uci';
 import * as topo from 'rtl9617c.multiwan_topo';
 import * as hw from 'rtl9617c.multiwan_hw';
 import * as track from 'rtl9617c.multiwan_track';
+import * as catalog_mod from 'rtl9617c.multiwan_catalog';
+import * as learn from 'rtl9617c.multiwan_learn';
 
 const APPLY_BIN = '/usr/libexec/rtl9617c-multiwan-apply';
 const TRIGGER_PATH = topo.STATE_DIR + '/probe.trigger';
@@ -96,25 +98,69 @@ function write_json_atomic(path, payload) {
 	rename(tmp, path);
 }
 
-function write_state(wans, pools, events, running) {
+function write_state(wans, pools, tcn_factors, events, running) {
 	write_json_atomic(topo.TRACKD_STATE_PATH, {
 		running: !!running,
 		updated: time(),
 		wans: wans,
 		pools: pools,
+		tcn_factors: tcn_factors || {},
 		events: events
 	});
+}
+
+function apply_nft_batch(cmds) {
+	if (!cmds || length(cmds) == 0)
+		return 0;
+	ensure_dir(topo.STATE_DIR);
+	let batch_path = topo.STATE_DIR + '/learn_batch.nft';
+	writefile(batch_path, join('\n', cmds) + '\n');
+	let rc = system(['/usr/sbin/nft', '-f', batch_path]);
+	return rc;
+}
+
+function run_tcn_infer(stdin_txt, do_train) {
+	if (!stdin_txt || stdin_txt == '' || !access(learn.TCN_BIN, 'x'))
+		return null;
+	ensure_dir(topo.STATE_DIR);
+	let in_path = topo.STATE_DIR + '/tcn.in';
+	writefile(in_path, stdin_txt);
+	let cmd = sprintf('%s infer --state %s%s < %s 2>/dev/null',
+		learn.TCN_BIN,
+		shell_quote(learn.TCN_STATE_PATH),
+		do_train ? ' --train --max-load 0.35' : '',
+		shell_quote(in_path));
+	let p = popen(cmd, 'r');
+	if (!p)
+		return null;
+	let out = p.read('all');
+	p.close();
+	if (!out || trim(out) == '')
+		return null;
+	try {
+		let obj = json(out);
+		return (type(obj) == 'object' && obj.ok) ? obj : null;
+	} catch (e) {
+		return null;
+	}
 }
 
 let one_shot = (ARGV[0] == '--once');
 let state_wans = {};
 let state_pools = {};
+let state_tcn_factors = {};
 let state_events = [];
 let prev_bytes = {};
 let prev_sample_ts = 0;
 let history_ring = [];
 let last_probe_ts = 0;
 let last_tel_ts = 0;
+let last_learn_ts = 0;
+let learn_mem = learn.make_learn_memory();
+let wan_tcn_seqs = {};
+let wan_base_rtts = {};
+let last_tcn_info = null;
+let cached_catalog = null;
 
 /* Preserve existing event log & pool runtime state across daemon reloads. */
 let prev_disk = hw.read_trackd_state();
@@ -123,6 +169,8 @@ if (prev_disk) {
 		state_events = prev_disk.events;
 	if (type(prev_disk.pools) == 'object')
 		state_pools = prev_disk.pools;
+	if (type(prev_disk.tcn_factors) == 'object')
+		state_tcn_factors = prev_disk.tcn_factors;
 }
 let prev_tel = hw.read_telemetry_state();
 if (prev_tel && type(prev_tel.history) == 'array')
@@ -135,7 +183,7 @@ while (true) {
 	let g = cfg.global;
 
 	if (!g.enabled) {
-		write_state(state_wans, state_pools, state_events, false);
+		write_state(state_wans, state_pools, state_tcn_factors, state_events, false);
 		if (one_shot)
 			exit(0);
 		sleep(5000);
@@ -292,6 +340,20 @@ while (true) {
 				tx_bps: tx_bps,
 				latency_ms: st.latency_ms
 			};
+
+			/* Stage 3: Feed 2s normalized feature frame into per-WAN 1D-TCN rolling sequence */
+			if (st.latency_ms != null && st.latency_ms > 0) {
+				if (!exists(wan_base_rtts, svc.id) || st.latency_ms < wan_base_rtts[svc.id])
+					wan_base_rtts[svc.id] = st.latency_ms;
+				else
+					wan_base_rtts[svc.id] = wan_base_rtts[svc.id] * 0.995 + st.latency_ms * 0.005;
+			}
+			let frame = learn.build_tcn_feature_frame(wan_tel[svc.id], svc, wan_base_rtts[svc.id]);
+			if (!exists(wan_tcn_seqs, svc.id))
+				wan_tcn_seqs[svc.id] = [];
+			push(wan_tcn_seqs[svc.id], frame);
+			if (length(wan_tcn_seqs[svc.id]) > 20)
+				shift(wan_tcn_seqs[svc.id]);
 		}
 
 		/* Evaluate per-pool overflow & lowest_latency hysteresis */
@@ -364,6 +426,84 @@ while (true) {
 			state_pools[pid] = cur_pr;
 		}
 
+		/* 3. Stage 3 Autonomous Self-Learning Loop (~6s cadence: DPI O(delta) + Shared CDN + P2P/Elephant + 1D-TCN + Hot-/24 Affinity) */
+		let do_learn = one_shot || (last_learn_ts == 0) || ((now - last_learn_ts) >= 6);
+		if (do_learn) {
+			last_learn_ts = now;
+			if (!cached_catalog)
+				cached_catalog = catalog_mod.load_app_catalog();
+
+			let raw_audit = access(learn.DPI_AUDIT_LOG, 'r') ? readfile(learn.DPI_AUDIT_LOG) : null;
+			let raw_flows = access(learn.DPI_FLOWS_PROC, 'r') ? readfile(learn.DPI_FLOWS_PROC) : null;
+			let delta = learn.parse_audit_log_delta(raw_audit, learn_mem.last_seq, 512);
+			learn_mem.last_seq = delta.max_seq;
+			let dpi_flows = learn.parse_dpi_flows(raw_flows, 512);
+
+			if (g.learn_enabled) {
+				let lres = learn.evaluate_dpi_learning(learn_mem, delta.events, dpi_flows, compiled, cfg, cached_catalog, { now: now });
+				if (length(lres.nft_cmds) > 0)
+					apply_nft_batch(lres.nft_cmds);
+
+				/* L3a: Pure-C11 1D-TCN congestion forecaster & idle-time L2-anchored SGD */
+				if (g.learn_tcn_enabled && access(learn.TCN_BIN, 'x')) {
+					let online_seqs = {};
+					let base_ws = {};
+					for (let sid in keys(wan_tel)) {
+						if (wan_tel[sid].status != 'offline' && exists(wan_tcn_seqs, sid)) {
+							online_seqs[sid] = wan_tcn_seqs[sid];
+							base_ws[sid] = (svc_by_id[sid] && svc_by_id[sid].weight) ? svc_by_id[sid].weight : 1;
+						}
+					}
+					let tcn_in = learn.build_tcn_stdin(online_seqs, base_ws);
+					let tcn_out = run_tcn_infer(tcn_in, !!g.learn_tcn_finetune);
+					if (tcn_out) {
+						last_tcn_info = tcn_out;
+						let db = learn.apply_tcn_weight_deadband(state_tcn_factors, tcn_out.wans || {});
+						if (db.changed) {
+							state_tcn_factors = db.factors;
+							need_reload_rules = true;
+						}
+					}
+				} else if (length(keys(state_tcn_factors)) > 0) {
+					state_tcn_factors = {};
+					need_reload_rules = true;
+				}
+
+				/* L3b: Low-budget hot-/24 RTT affinity probing (<= 3 probes/min, opt-in) */
+				if (g.learn_affinity_probe) {
+					let online_devs = [];
+					for (let sid in keys(wan_tel)) {
+						if (wan_tel[sid].status != 'offline' && wan_tel[sid].up && wan_tel[sid].device != '')
+							push(online_devs, { id: sid, dev: wan_tel[sid].device });
+					}
+					if (length(online_devs) >= 2) {
+						let cands = learn.pick_affinity_candidates(learn_mem, dpi_flows, cfg, now);
+						let aff_cmds = [];
+						for (let cand in cands) {
+							let rtts = {};
+							for (let od in online_devs) {
+								let pr = run_ping_probe(od.dev, cand.sample_ip, 1);
+								if (pr.ok && pr.latency_ms != null)
+									rtts[od.id] = pr.latency_ms;
+							}
+							let ares = learn.evaluate_affinity_probe(learn_mem, cand.slash24, rtts, now);
+							if (ares.promoted && ares.nft_cmd)
+								push(aff_cmds, ares.nft_cmd);
+						}
+						if (length(aff_cmds) > 0)
+							apply_nft_batch(aff_cmds);
+					}
+				}
+			}
+
+			let snap = learn.build_discovery_snapshot(learn_mem, dpi_flows, compiled, cfg, cached_catalog, last_tcn_info, now);
+			snap.learn_enabled = !!g.learn_enabled;
+			snap.tcn_enabled = !!(g.learn_enabled && g.learn_tcn_enabled);
+			snap.tcn_available = !!access(learn.TCN_BIN, 'x');
+			snap.tcn_factors = state_tcn_factors;
+			write_json_atomic(learn.LEARN_STATE_PATH, snap);
+		}
+
 		let nft_tel = hw.read_nft_telemetry({ include_entries: false });
 		history_ring = track.push_ring_sample(history_ring, {
 			ts: now,
@@ -403,15 +543,19 @@ while (true) {
 				pool_picks: nft_tel.pool_picks,
 				sticky_counts: nft_tel.sticky_counts,
 				dom_set_counts: nft_tel.dom_set_counts || {},
+				dom24_set_counts: nft_tel.dom24_set_counts || {},
+				affinity_set_counts: nft_tel.affinity_set_counts || {},
+				affinity_counters: nft_tel.affinity_counters || {},
 				isp_set_counts: nft_tel.isp_set_counts || {},
 				split_dns_counters: nft_tel.split_dns_counters || {},
 				proxy_out_counters: nft_tel.proxy_out_counters
 			},
+			tcn: last_tcn_info,
 			history: history_ring
 		});
 	}
 
-	write_state(state_wans, state_pools, state_events, !one_shot);
+	write_state(state_wans, state_pools, state_tcn_factors, state_events, !one_shot);
 
 	if (need_reload_rules && access(APPLY_BIN, 'x')) {
 		system([APPLY_BIN, 'reload_rules']);
@@ -423,7 +567,7 @@ while (true) {
 				detail: 'Evicted conntrack & FE hardware flows to prevent blackhole'
 			});
 		}
-		write_state(state_wans, state_pools, state_events, !one_shot);
+		write_state(state_wans, state_pools, state_tcn_factors, state_events, !one_shot);
 	}
 
 	if (one_shot)

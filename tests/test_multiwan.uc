@@ -8,6 +8,7 @@ import * as nft from 'rtl9617c.multiwan_nft';
 import * as hw from 'rtl9617c.multiwan_hw';
 import * as track from 'rtl9617c.multiwan_track';
 import * as catalog from 'rtl9617c.multiwan_catalog';
+import * as learn from 'rtl9617c.multiwan_learn';
 
 let passed = 0, failed = 0;
 
@@ -1137,6 +1138,133 @@ let sim_isp = nft.simulate_route_decision(c_v21, cfg_v21, { wan1: { status: 'onl
 }, { catalog: fallback_cat, isp_entries: { ct: ['114.114.0.0/16'] } });
 assert_eq('v21_sim_isp_ct', sim_isp.matched_rule, 'r_ct_isp');
 assert_eq('v21_sim_isp_egress', sim_isp.egress.service_id, 'wan1');
+
+/* ---- Section 13: Stage 3 (v2.2.0) 4-Layer Self-Learning, Shared CDN Guard, Elephant/P2P, Affinity & 1D-TCN ---- */
+
+/* 13.1 Root domain extraction & incremental O(delta) audit_log parser */
+assert_eq('v22_root_std', learn.extract_root_domain('upos-sz-mirror.bilibili.com'), 'bilibili.com');
+assert_eq('v22_root_cctld', learn.extract_root_domain('dns.weixin.qq.com.cn'), 'qq.com.cn');
+assert_eq('v22_root_cojp', learn.extract_root_domain('api.shop.co.jp'), 'shop.co.jp');
+assert_eq('v22_slash24', learn.ipv4_slash24('120.55.10.42'), '120.55.10.0/24');
+
+let sample_audit = join('\n', [
+	'9370\t1700000100\t4\t6\t192.168.2.10\t40001\t120.55.10.3\t443\taa:bb:cc:dd:ee:01\t-1\ttls_sni\t10\tcat_oaf_bilibili\t哔哩哔哩\tapi.bilibili.com\t1200',
+	'9369\t1700000090\t4\t6\t192.168.2.10\t40000\t120.55.10.2\t443\taa:bb:cc:dd:ee:01\t-1\ttls_sni\t10\tcat_oaf_bilibili\t哔哩哔哩\tapi.bilibili.com\t1100',
+	'9368\t1700000080\t4\t6\t192.168.2.10\t39999\t120.55.10.1\t443\taa:bb:cc:dd:ee:01\t-1\ttls_sni\t10\tcat_oaf_bilibili\t哔哩哔哩\tapi.bilibili.com\t1000',
+	'9367\t1700000070\t4\t17\t39.144.163.41\t38341\t10.70.55.187\t52382\taa:bb:cc:dd:ee:01\t0\tbt_dpi\t25\t-\t-\t-\t702'
+]);
+let delta1 = learn.parse_audit_log_delta(sample_audit, 9367, 100);
+assert_eq('v22_delta_max_seq', delta1.max_seq, 9370);
+assert_eq('v22_delta_count_stops_at_last_seq', length(delta1.events), 3);
+assert_eq('v22_delta_chrono_first', delta1.events[0].seq, 9368);
+assert_eq('v22_delta_strips_cat_prefix', delta1.events[0].app_id, 'oaf_bilibili');
+
+/* 13.2 L1: Non-CDN /24 auto-promotion (>= 3 distinct IPs within 10m) */
+let cfg_v22 = {
+	global: {
+		enabled: true, uplink_dev: 'pon0', default_pool: 'main_sp',
+		proxy_compat: true, p2p_accel_enabled: true, p2p_accel_pool: 'p2p_agg',
+		learn_enabled: true, learn_dpi_backfill: true, learn_slash24_promote: true,
+		learn_elephant_p2p: true, learn_tcn_enabled: true, learn_tcn_finetune: true,
+		learn_affinity_probe: true, learn_ignore: ['ignored.example.com']
+	},
+	services: [
+		{ id: 'wan1', enabled: true, name: 'CT', type: 'internet', mode: 'pppoe', vid: '41', weight: 10, priority: 10, down_mbps: 1000, up_mbps: 100 },
+		{ id: 'wan2', enabled: true, name: 'CU', type: 'internet', mode: 'pppoe', vid: '42', weight: 10, priority: 20, down_mbps: 500, up_mbps: 50 }
+	],
+	port_binds: [],
+	pools: [
+		{ id: 'main_sp', enabled: true, name: 'Main', policy: 'src_dst_sticky', members: ['wan1:10:10', 'wan2:20:10'], fallback: 'default' },
+		{ id: 'p2p_agg', enabled: true, name: 'P2P', policy: 'per_conn', members: ['wan1:10:10', 'wan2:20:10'], fallback: 'default' }
+	],
+	rules: [
+		{ id: 'r_bili', enabled: true, name: 'Bilibili', family: 'ipv4', match_apps: ['oaf_bilibili'], dom_timeout: 1800, target: 'wan1', on_offline: 'fallback' },
+		{ id: 'r_strict', enabled: true, name: 'Strict Bank', family: 'ipv4', match_domains: ['mybank.example.com'], dom_timeout: 1800, target: 'wan2', on_offline: 'reject' }
+	],
+	ipsets: []
+};
+let c_v22 = topo.compile_topology(cfg_v22, base_env);
+assert_true('v22_compile_ok', c_v22.ok);
+
+let mem = learn.make_learn_memory();
+let lres1 = learn.evaluate_dpi_learning(mem, delta1.events, [], c_v22, cfg_v22, fallback_cat, { now: 1700000100 });
+assert_true('v22_dpi_backfill_ip', index(join('\n', lres1.nft_cmds), 'add element inet rtl9617c_mwan mwan_dom_r_bili_v4 { 120.55.10.1 timeout 1800s }') >= 0);
+assert_true('v22_slash24_promoted', index(join('\n', lres1.nft_cmds), 'add element inet rtl9617c_mwan mwan_dom24_r_bili_v4 { 120.55.10.0/24 timeout 21600s }') >= 0);
+assert_eq('v22_promoted_24_count', lres1.promoted_24_count, 1);
+
+/* 13.3 Shared CDN IP Collision Guard: retracts /24, shrinks TTL -> 60s, protects strict_reject */
+let cdn_events = [
+	{ seq: 9371, ts: 1700000110, family: 4, proto: 6, src_ip: '192.168.2.11', sport: 41000, dst_ip: '120.55.10.3', dport: 443, source: 'tls_sni', app_id: '', app_name: '', host: 'other-tenant.cdn-example.net', bytes: 800 },
+	{ seq: 9372, ts: 1700000112, family: 4, proto: 6, src_ip: '192.168.2.12', sport: 41001, dst_ip: '120.55.10.3', dport: 443, source: 'tls_sni', app_id: 'oaf_bilibili', app_name: '哔哩哔哩', host: 'api.bilibili.com', bytes: 900 },
+	{ seq: 9373, ts: 1700000115, family: 4, proto: 6, src_ip: '192.168.2.12', sport: 41002, dst_ip: '120.55.10.3', dport: 443, source: 'tls_sni', app_id: '', app_name: '', host: 'mybank.example.com', bytes: 900 }
+];
+let lres2 = learn.evaluate_dpi_learning(mem, cdn_events, [], c_v22, cfg_v22, fallback_cat, { now: 1700000115 });
+let cmds2 = join('\n', lres2.nft_cmds);
+assert_eq('v22_shared_cdn_detected', lres2.shared_cdn_count, 1);
+assert_true('v22_shared_cdn_retracts_slash24', index(cmds2, 'delete element inet rtl9617c_mwan mwan_dom24_r_bili_v4 { 120.55.10.0/24 }') >= 0);
+assert_true('v22_shared_cdn_shrinks_ttl_60s', index(cmds2, 'add element inet rtl9617c_mwan mwan_dom_r_bili_v4 { 120.55.10.3 timeout 60s }') >= 0);
+assert_true('v22_shared_cdn_protects_strict_reject', index(cmds2, 'mwan_dom_r_strict_v4') < 0);
+
+/* 13.4 L2: P2P Swarm (inbound LAN extraction) & Elephant Burst (Finance excluded) */
+let bt_delta = learn.parse_audit_log_delta(sample_audit, 9366, 100);
+let bt_only = filter(bt_delta.events, e => e.source == 'bt_dpi');
+let ele_flows = [
+	{ family: 4, proto: 6, src_ip: '192.168.2.50', sport: 50001, dst_ip: '203.0.113.10', dport: 443, source: 'tls_sni', app_id: 'oaf_7032', app_name: '阿里云盘', host: 'cdn.aliyundrive.com', bytes: 900000 },
+	{ family: 4, proto: 6, src_ip: '192.168.2.50', sport: 50002, dst_ip: '203.0.113.11', dport: 443, source: 'tls_sni', app_id: 'oaf_7032', app_name: '阿里云盘', host: 'cdn.aliyundrive.com', bytes: 900000 },
+	{ family: 4, proto: 6, src_ip: '192.168.2.50', sport: 50003, dst_ip: '203.0.113.12', dport: 443, source: 'tls_sni', app_id: 'oaf_7032', app_name: '阿里云盘', host: 'cdn.aliyundrive.com', bytes: 900000 },
+	{ family: 4, proto: 6, src_ip: '192.168.2.50', sport: 50004, dst_ip: '203.0.113.13', dport: 443, source: 'tls_sni', app_id: 'oaf_7032', app_name: '阿里云盘', host: 'cdn.aliyundrive.com', bytes: 900000 },
+	/* Finance flows must NEVER be aggregated as Elephant P2P */
+	{ family: 4, proto: 6, src_ip: '192.168.2.60', sport: 60001, dst_ip: '198.51.100.10', dport: 443, source: 'tls_sni', app_id: 'oaf_alipay', app_name: '支付宝', host: 'pay.alipay.com', bytes: 1500000 },
+	{ family: 4, proto: 6, src_ip: '192.168.2.60', sport: 60002, dst_ip: '198.51.100.11', dport: 443, source: 'tls_sni', app_id: 'oaf_alipay', app_name: '支付宝', host: 'pay.alipay.com', bytes: 1500000 },
+	{ family: 4, proto: 6, src_ip: '192.168.2.60', sport: 60003, dst_ip: '198.51.100.12', dport: 443, source: 'tls_sni', app_id: 'oaf_alipay', app_name: '支付宝', host: 'pay.alipay.com', bytes: 1500000 },
+	{ family: 4, proto: 6, src_ip: '192.168.2.60', sport: 60004, dst_ip: '198.51.100.13', dport: 443, source: 'tls_sni', app_id: 'oaf_alipay', app_name: '支付宝', host: 'pay.alipay.com', bytes: 1500000 }
+];
+let lres3 = learn.evaluate_dpi_learning(mem, bt_only, ele_flows, c_v22, cfg_v22, fallback_cat, { now: 1700000120 });
+let cmds3 = join('\n', lres3.nft_cmds);
+assert_true('v22_bt_inbound_extracts_lan_ip', index(cmds3, 'add element inet rtl9617c_mwan mwan_p2p_ep_v4 { 10.70.55.187 . 52382 timeout 300s }') >= 0);
+assert_true('v22_bt_never_leaks_wan_peer', index(cmds3, '39.144.163.41') < 0);
+assert_true('v22_elephant_aggregates_cloud_dl', index(cmds3, 'add element inet rtl9617c_mwan mwan_p2p_ep_v4 { 192.168.2.50 . 50001 timeout 300s }') >= 0);
+assert_true('v22_elephant_excludes_finance', index(cmds3, '192.168.2.60') < 0);
+
+/* 13.5 L3: Low-budget hot-/24 RTT affinity probing & 2-streak anti-flapping */
+let aff_cands = learn.pick_affinity_candidates(mem, ele_flows, cfg_v22, 1700000130);
+assert_true('v22_aff_budget_ok', length(aff_cands) >= 1 && length(aff_cands) <= 3);
+let ap1 = learn.evaluate_affinity_probe(mem, '203.0.113.0/24', { wan1: 12.0, wan2: 58.0 }, 1700000130);
+assert_true('v22_aff_1st_win_not_yet', !ap1.promoted && ap1.streak == 1);
+let ap2 = learn.evaluate_affinity_probe(mem, '203.0.113.0/24', { wan1: 14.0, wan2: 55.0 }, 1700000195);
+assert_true('v22_aff_2nd_win_promotes', ap2.promoted && ap2.svc == 'wan1' && index(ap2.nft_cmd, 'mwan_affinity_wan1_v4 { 203.0.113.0/24 timeout 86400s }') >= 0);
+let ap_small = learn.evaluate_affinity_probe(mem, '198.51.100.0/24', { wan1: 20.0, wan2: 28.0 }, 1700000200);
+assert_true('v22_aff_small_gap_ignored', !ap_small.promoted);
+
+/* 13.6 L3: 1D-TCN deadband & nftables Tier-3 affinity + TCN weight scaling + hot-reload retention */
+let db_noop = learn.apply_tcn_weight_deadband({ wan1: 1.0, wan2: 1.0 }, { wan1: { factor: 1.06 }, wan2: { factor: 0.94 } });
+assert_true('v22_tcn_deadband_holds_small_shift', !db_noop.changed);
+let db_shift = learn.apply_tcn_weight_deadband({ wan1: 1.0, wan2: 1.0 }, { wan1: { factor: 0.40 }, wan2: { factor: 1.30 } });
+assert_true('v22_tcn_deadband_triggers_on_large_shift', db_shift.changed && db_shift.factors.wan1 == 0.40 && db_shift.factors.wan2 == 1.30);
+
+let nft_v22_full = nft.render_nft_ruleset(c_v22, cfg_v22, { wan1: { status: 'online' }, wan2: { status: 'online' } }, {
+	hot_reload: false, catalog: fallback_cat, tcn_factors: { wan1: 0.40, wan2: 1.30 }
+});
+assert_true('v22_nft_dom24_set_defined', index(nft_v22_full, 'set mwan_dom24_r_bili_v4') >= 0);
+assert_true('v22_nft_affinity_set_defined', index(nft_v22_full, 'set mwan_affinity_wan1_v4') >= 0);
+assert_true('v22_nft_tcn_weights_applied', index(nft_v22_full, 'numgen inc mod 17 vmap { 0-3 : goto pick_main_sp_wan1, 4-16 : goto pick_main_sp_wan2 }') >= 0);
+let pos_rule = index(nft_v22_full, 'rtl9617c-mwan:rule:r_bili');
+let pos_aff = index(nft_v22_full, 'rtl9617c-mwan:affinity:wan1');
+let pos_def = index(nft_v22_full, 'goto pool_main_sp');
+assert_true('v22_nft_tier_order_explicit_before_affinity_before_default', pos_rule >= 0 && pos_aff > pos_rule && pos_def > pos_aff);
+
+let nft_v22_hot = nft.render_nft_ruleset(c_v22, cfg_v22, { wan1: { status: 'online' }, wan2: { status: 'online' } }, {
+	hot_reload: true, catalog: fallback_cat, tcn_factors: { wan1: 0.40, wan2: 1.30 }
+});
+assert_true('v22_hot_preserves_dom24_and_affinity', index(nft_v22_hot, 'flush set inet rtl9617c_mwan mwan_dom24_') < 0 && index(nft_v22_hot, 'flush set inet rtl9617c_mwan mwan_affinity_') < 0);
+
+/* 13.7 L4: White-box discovery snapshot surfaces non-catalog domains & Shared CDN alerts */
+let snap22 = learn.build_discovery_snapshot(mem, [
+	{ family: 4, proto: 6, src_ip: '192.168.2.166', sport: 35238, dst_ip: '124.71.107.153', dport: 443, source: 'audit_sni', app_id: '', app_name: '', host: 'cn.device-inner.narwaltech.com', bytes: 7090 }
+], c_v22, cfg_v22, fallback_cat, { ok: true, params: 362, wans: { wan1: { risk: 0.12, stability: 0.94, factor: 1.15 } } }, 1700000200);
+assert_true('v22_snap_surfaces_niche_domain', length(filter(snap22.active_discoveries, d => d.root_domain == 'narwaltech.com')) == 1);
+assert_eq('v22_snap_has_shared_cdn_alert', length(snap22.shared_cdn_alerts), 1);
+assert_true('v22_snap_has_learned_records', length(snap22.learned_records) >= 3);
 
 print(sprintf('test_multiwan.uc: %d passed, %d failed\n', passed, failed));
 exit(failed == 0 ? 0 : 1);

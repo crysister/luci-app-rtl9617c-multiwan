@@ -178,6 +178,44 @@ var callSaveIspCustom = rpc.declare({
 	reject: true
 });
 
+var callLearnStatus = rpc.declare({
+	object: 'luci.rtl9617c-multiwan',
+	method: 'learn_status'
+});
+
+var callPinDiscovery = rpc.declare({
+	object: 'luci.rtl9617c-multiwan',
+	method: 'pin_discovery',
+	params: [ 'domain', 'dst_ip', 'target', 'name', 'split_dns' ],
+	reject: true
+});
+
+var callIgnoreLearned = rpc.declare({
+	object: 'luci.rtl9617c-multiwan',
+	method: 'ignore_learned',
+	params: [ 'entry' ],
+	reject: true
+});
+
+var callUnignoreLearned = rpc.declare({
+	object: 'luci.rtl9617c-multiwan',
+	method: 'unignore_learned',
+	params: [ 'entry' ],
+	reject: true
+});
+
+var callClearLearned = rpc.declare({
+	object: 'luci.rtl9617c-multiwan',
+	method: 'clear_learned',
+	reject: true
+});
+
+var callResetTcn = rpc.declare({
+	object: 'luci.rtl9617c-multiwan',
+	method: 'reset_tcn',
+	reject: true
+});
+
 function ensureCss() {
 	if (document.getElementById('rtl9617c-multiwan-css'))
 		return;
@@ -424,6 +462,12 @@ return baseclass.extend({
 	callUpdateIspDb: callUpdateIspDb,
 	callResetIspDb: callResetIspDb,
 	callSaveIspCustom: callSaveIspCustom,
+	callLearnStatus: callLearnStatus,
+	callPinDiscovery: callPinDiscovery,
+	callIgnoreLearned: callIgnoreLearned,
+	callUnignoreLearned: callUnignoreLearned,
+	callClearLearned: callClearLearned,
+	callResetTcn: callResetTcn,
 	ensureCss: ensureCss,
 	ispLabel: ispLabel,
 	fmtBytes: fmtBytes,

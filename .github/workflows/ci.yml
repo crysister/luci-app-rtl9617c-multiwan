@@ -18,7 +18,17 @@ jobs:
           persist-credentials: false
 
       - name: Install build deps for host ucode & gettext
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq cmake libjson-c-dev gettext
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq cmake libjson-c-dev gettext gcc
+
+      - name: Compile C11 1D-TCN engine (-Werror) and run ASan + UBSan unit tests
+        run: |
+          set -euo pipefail
+          tmpdir=$(mktemp -d)
+          trap 'rm -rf "$tmpdir"' EXIT
+          gcc -std=gnu11 -O2 -Wall -Wextra -Werror src/mwan-tcn.c -lm -o "$tmpdir/mwan-tcn"
+          "$tmpdir/mwan-tcn" selftest
+          gcc -std=gnu11 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror tests/test_mwan_tcn.c -lm -o "$tmpdir/test_mwan_tcn"
+          "$tmpdir/test_mwan_tcn"
 
       - name: Build host ucode (fs + math), run unit tests, and compile-check ucode files
         run: |

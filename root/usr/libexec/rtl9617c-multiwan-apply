@@ -9,6 +9,7 @@ import * as topo from 'rtl9617c.multiwan_topo';
 import * as nft from 'rtl9617c.multiwan_nft';
 import * as hw from 'rtl9617c.multiwan_hw';
 import * as catalog_mod from 'rtl9617c.multiwan_catalog';
+import * as learn from 'rtl9617c.multiwan_learn';
 
 function ensure_dir(p) {
 	if (!access(p, 'r'))
@@ -425,7 +426,8 @@ function apply_nft_ruleset(compiled, cfg, health_map, hot_reload, pool_runtimes,
 			hot_reload: true,
 			pool_runtimes: pool_runtimes || {},
 			catalog: xo.catalog,
-			split_dns_pins: xo.split_dns_pins || []
+			split_dns_pins: xo.split_dns_pins || [],
+			tcn_factors: xo.tcn_factors || {}
 		});
 		writefile(topo.NFT_INCLUDE_PATH, hot_text);
 		let rc = system(['/usr/sbin/nft', '-f', topo.NFT_INCLUDE_PATH]);
@@ -438,11 +440,62 @@ function apply_nft_ruleset(compiled, cfg, health_map, hot_reload, pool_runtimes,
 		hot_reload: false,
 		pool_runtimes: pool_runtimes || {},
 		catalog: xo.catalog,
-		split_dns_pins: xo.split_dns_pins || []
+		split_dns_pins: xo.split_dns_pins || [],
+		tcn_factors: xo.tcn_factors || {}
 	});
 	writefile(topo.NFT_INCLUDE_PATH, text);
 	let rc = system(['/usr/sbin/nft', '-f', topo.NFT_INCLUDE_PATH]);
 	return { ok: rc == 0, rc: rc, hot_reload: false, path: topo.NFT_INCLUDE_PATH, bytes: length(text) };
+}
+
+function clear_learned_sets() {
+	let raw = read_cmd('/usr/sbin/nft --json list table inet ' + nft.NFT_TABLE_NAME);
+	let flushed = [];
+	if (raw && trim(raw) != '') {
+		try {
+			let parsed = json(raw);
+			for (let item in (parsed.nftables || [])) {
+				if (!item || type(item.set) != 'object')
+					continue;
+				let sname = item.set.name || '';
+				if (substr(sname, 0, 11) == 'mwan_dom24_' || substr(sname, 0, 14) == 'mwan_affinity_' ||
+				    sname == 'mwan_p2p_ep_v4' || sname == 'mwan_p2p_ep_v6') {
+					if (run_quiet(sprintf('/usr/sbin/nft flush set inet %s %s', nft.NFT_TABLE_NAME, sname)) == 0)
+						push(flushed, sname);
+				}
+			}
+		} catch (e) {}
+	}
+	if (access(learn.LEARN_STATE_PATH, 'r'))
+		unlink(learn.LEARN_STATE_PATH);
+	return { ok: true, flushed: flushed };
+}
+
+function evict_learned_token(tok) {
+	let v = topo.valid_ipv4_cidr(tok);
+	if (!v)
+		return { ok: true, evicted: 0 };
+	let raw = read_cmd('/usr/sbin/nft --json list table inet ' + nft.NFT_TABLE_NAME);
+	let evicted = 0;
+	if (raw && trim(raw) != '') {
+		try {
+			let parsed = json(raw);
+			for (let item in (parsed.nftables || [])) {
+				if (!item || type(item.set) != 'object')
+					continue;
+				let sname = item.set.name || '';
+				let is_cidr = index(v, '/') >= 0;
+				let match_set = is_cidr
+					? (substr(sname, 0, 11) == 'mwan_dom24_' || substr(sname, 0, 14) == 'mwan_affinity_')
+					: (substr(sname, 0, 9) == 'mwan_dom_' && substr(sname, -3) == '_v4');
+				if (match_set) {
+					if (run_quiet(sprintf('/usr/sbin/nft delete element inet %s %s "{ %s }"', nft.NFT_TABLE_NAME, sname, v)) == 0)
+						evicted++;
+				}
+			}
+		} catch (e) {}
+	}
+	return { ok: true, evicted: evicted };
 }
 
 function flush_sticky_sets(pool_id) {
@@ -673,7 +726,8 @@ if (cmd == 'preview') {
 		hot_reload: false,
 		pool_runtimes: prt,
 		catalog: app_cat,
-		split_dns_pins: dm.output_pins
+		split_dns_pins: dm.output_pins,
+		tcn_factors: trk.tcn_factors || {}
 	});
 	let ip_rules = nft.build_ip_rules(compiled);
 	print(sprintf('%J\n', {
@@ -728,7 +782,8 @@ if (cmd == 'reload_rules') {
 	let dm = catalog_mod.render_dnsmasq_nftset_conf(compiled, cfg, app_cat, sd_info, health);
 	let nft_res = apply_nft_ruleset(compiled, cfg, health, true, prt, {
 		catalog: app_cat,
-		split_dns_pins: dm.output_pins
+		split_dns_pins: dm.output_pins,
+		tcn_factors: trk.tcn_factors || {}
 	});
 	let dm_res = write_dnsmasq_conf(u, dm);
 	let rules = apply_ip_rules(compiled, netifd);
@@ -825,6 +880,29 @@ if (cmd == 'reset_isp') {
 	exit(res.ok ? 0 : 1);
 }
 
+if (cmd == 'clear_learned') {
+	let res = clear_learned_sets();
+	print(sprintf('%J\n', res));
+	exit(0);
+}
+
+if (cmd == 'evict_learned') {
+	let tok = trim('' + (ARGV[1] || ''));
+	let res = evict_learned_token(tok);
+	print(sprintf('%J\n', res));
+	exit(0);
+}
+
+if (cmd == 'reset_tcn') {
+	let rc = 0;
+	if (access(learn.TCN_BIN, 'x'))
+		rc = system([learn.TCN_BIN, 'reset', '--state', learn.TCN_STATE_PATH]);
+	else if (access(learn.TCN_STATE_PATH, 'r'))
+		unlink(learn.TCN_STATE_PATH);
+	print(sprintf('%J\n', { ok: rc == 0, action: 'reset_tcn' }));
+	exit(rc == 0 ? 0 : 1);
+}
+
 if (cmd == 'apply') {
 	if (!cfg.global.enabled) {
 		remove_nft_ruleset();
@@ -850,7 +928,8 @@ if (cmd == 'apply') {
 	let dm = catalog_mod.render_dnsmasq_nftset_conf(compiled, cfg, app_cat, sd_info, health);
 	let nft_res = apply_nft_ruleset(compiled, cfg, health, true, prt, {
 		catalog: app_cat,
-		split_dns_pins: dm.output_pins
+		split_dns_pins: dm.output_pins,
+		tcn_factors: trk.tcn_factors || {}
 	});
 	let dm_res = write_dnsmasq_conf(u, dm);
 	let rules = apply_ip_rules(compiled, netifd);

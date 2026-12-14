@@ -10,7 +10,8 @@
 					"list_sticky",
 					"simulate_route",
 					"list_app_catalog",
-					"isp_status"
+					"isp_status",
+					"learn_status"
 				]
 			},
 			"uci": [
@@ -39,6 +40,11 @@
 					"update_isp_db",
 					"reset_isp_db",
 					"save_isp_custom",
+					"pin_discovery",
+					"ignore_learned",
+					"unignore_learned",
+					"clear_learned",
+					"reset_tcn",
 					"probe_now"
 				]
 			},

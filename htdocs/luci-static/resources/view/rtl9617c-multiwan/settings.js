@@ -40,9 +40,22 @@ return view.extend({
 		});
 		var fProxyTgt = E('select', {}, proxyTgtOpts);
 
+		var fLearnEn = E('input', { 'type': 'checkbox', 'checked': g.learn_enabled !== false ? 'checked' : null });
+		var fLearnDpi = E('input', { 'type': 'checkbox', 'checked': g.learn_dpi_backfill !== false ? 'checked' : null });
+		var fLearn24 = E('input', { 'type': 'checkbox', 'checked': g.learn_slash24_promote !== false ? 'checked' : null });
+		var fLearnEle = E('input', { 'type': 'checkbox', 'checked': g.learn_elephant_p2p !== false ? 'checked' : null });
+		var fLearnTcn = E('input', { 'type': 'checkbox', 'checked': g.learn_tcn_enabled !== false ? 'checked' : null });
+		var fLearnFt = E('input', { 'type': 'checkbox', 'checked': g.learn_tcn_finetune !== false ? 'checked' : null });
+		var fLearnAff = E('input', { 'type': 'checkbox', 'checked': g.learn_affinity_probe ? 'checked' : null });
+		var fLearnIgnore = E('textarea', {
+			'style': 'min-height:76px',
+			'placeholder': 'example.com\n1.2.3.4\n120.55.10.0/24'
+		}, (g.learn_ignore || []).join('\n'));
+
 		var saveBtn = E('button', {
 			'class': 'btn cbi-button cbi-button-positive',
 			'click': function() {
+				var igs = fLearnIgnore.value.split(/[\s,]+/).map(function(x) { return x.trim(); }).filter(Boolean);
 				mw.callSaveGlobal({
 					enabled: fEnabled.checked ? '1' : '0',
 					uplink_dev: fUplink.value.trim() || 'pon0',
@@ -57,7 +70,15 @@ return view.extend({
 					allow_lan_lockout: fLockout.checked ? '1' : '0',
 					proxy_compat: fProxyCompat.checked ? '1' : '0',
 					proxy_outbound_mark: fProxyMark.value.trim(),
-					proxy_outbound_target: fProxyTgt.value
+					proxy_outbound_target: fProxyTgt.value,
+					learn_enabled: fLearnEn.checked ? '1' : '0',
+					learn_dpi_backfill: fLearnDpi.checked ? '1' : '0',
+					learn_slash24_promote: fLearn24.checked ? '1' : '0',
+					learn_elephant_p2p: fLearnEle.checked ? '1' : '0',
+					learn_tcn_enabled: fLearnTcn.checked ? '1' : '0',
+					learn_tcn_finetune: fLearnFt.checked ? '1' : '0',
+					learn_affinity_probe: fLearnAff.checked ? '1' : '0',
+					learn_ignore: igs
 				}).then(function() {
 					ui.addNotification(null, E('p', _('Global settings saved.')), 'info');
 					reload();
@@ -87,6 +108,45 @@ return view.extend({
 				E('label', { 'class': 'mw-check' }, [ fFlush, _('Evict failed WAN conntrack & FE hardware flows on fake-up failover (prevents blackhole)') ]),
 				E('label', { 'class': 'mw-check' }, [ fFailback, _('Automatically switch traffic back when primary WAN recovers') ]),
 				E('label', { 'class': 'mw-check' }, [ fLockout, _('Allow binding all physical LAN ports away from br-lan (dangerous: may lock out WebUI)') ])
+			])
+		]);
+
+		var learnCard = E('div', { 'class': 'mw-card' }, [
+			E('div', { 'class': 'mw-card-head' }, [
+				E('h3', { 'class': 'mw-card-title' }, _('Autonomous Self-Learning & 1D-TCN Congestion Forecaster')),
+				E('div', { 'class': 'mw-actions' }, [
+					E('button', {
+						'class': 'btn cbi-button',
+						'click': function() {
+							mw.callClearLearned().then(function() {
+								ui.addNotification(null, E('p', _('Cleared all autonomous learned sets.')), 'info');
+							});
+						}
+					}, _('Clear Learned')),
+					E('button', {
+						'class': 'btn cbi-button',
+						'click': function() {
+							mw.callResetTcn().then(function() {
+								ui.addNotification(null, E('p', _('Reset 1D-TCN weights to pretrained base.')), 'info');
+							});
+						}
+					}, _('Reset 1D-TCN'))
+				])
+			]),
+			E('p', { 'class': 'mw-subtitle', 'style': 'margin-bottom:12px' },
+				_('All autonomous decisions use bounded TTL nftables dynamic sets and are strictly subordinate to your explicit Policy Steering rules (human-in-the-loop override).')),
+			E('div', { 'style': 'display:flex;flex-direction:column;gap:10px;margin-bottom:12px' }, [
+				E('label', { 'class': 'mw-check' }, [ fLearnEn, _('Enable Autonomous Self-Learning Engine (Master Switch)') ]),
+				E('label', { 'class': 'mw-check' }, [ fLearnDpi, _('L1 · DPI Incremental DoH/SNI Backfill & Shared CDN IP Collision Guard (bans /24 & shrinks TTL to 60s on shared CDN IPs)') ]),
+				E('label', { 'class': 'mw-check' }, [ fLearn24, _('L1 · Auto-Promote Clean Non-CDN /24 Subnets (>=3 nodes in 10m -> 6h TTL)') ]),
+				E('label', { 'class': 'mw-check' }, [ fLearnEle, _('L2 · Elephant Multi-Thread Download Auto-Aggregation (>=4 flows & >=2 MiB -> P2P Pool, Finance/Banking Excluded)') ]),
+				E('label', { 'class': 'mw-check' }, [ fLearnTcn, _('L3 · Pure-C11 Pretrained 1D-TCN 6s Congestion Forecaster (362 params, CBF shield [0.25x–1.50x], 10% deadband, MAE circuit breaker)') ]),
+				E('label', { 'class': 'mw-check' }, [ fLearnFt, _('L3 · Idle-Time L2-Anchored Self-Supervised Fine-Tuning (runs only when 1m CPU load < 0.35, RAM-only ring buffer)') ]),
+				E('label', { 'class': 'mw-check' }, [ fLearnAff, _('L3 · Active Low-Budget Hot-/24 RTT WAN Affinity Probing (<=3 probes/min, >15ms advantage × 2 wins -> 24h TTL)') ])
+			]),
+			E('div', { 'class': 'mw-field' }, [
+				E('label', {}, _('Self-Learning Exclusion List (domains, IPs or /24 CIDRs, one per line)')),
+				fLearnIgnore
 			])
 		]);
 
@@ -139,6 +199,7 @@ return view.extend({
 				])
 			]),
 			settingsCard,
+			learnCard,
 			rollbackCard
 		]);
 	}

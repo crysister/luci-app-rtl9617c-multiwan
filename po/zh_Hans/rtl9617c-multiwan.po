@@ -1528,3 +1528,201 @@ msgstr "条网段"
 
 msgid "prefixes for "
 msgstr "条网段至 "
+
+msgid "/24 Banned · TTL 60s · Kill-Switch Shielded"
+msgstr "禁 /24 升格 · TTL 缩至 60s · 断线阻断豁免"
+
+msgid "1D-TCN 6s Congestion Forecaster & CBF Safety Shield"
+msgstr "1D-TCN 未来 6 秒拥塞预测与 CBF 三重安全护栏"
+
+msgid "6s Risk"
+msgstr "6 秒拥塞度"
+
+msgid "Action"
+msgstr "操作"
+
+msgid "Active Protection"
+msgstr "生效护栏"
+
+msgid "Added to self-learning exclusion list: "
+msgstr "已加入自学习排除表："
+
+msgid "Affected Rules"
+msgstr "涉及规则"
+
+msgid "All autonomous decisions use bounded TTL nftables dynamic sets and are strictly subordinate to your explicit Policy Steering rules (human-in-the-loop override)."
+msgstr "全部自学习结果均带有限 TTL 写入原生 nftables 动态集合，且优先级严格低于人工显式策略规则，随时可一键固化或清除。"
+
+msgid "Auto-Learned Decisions"
+msgstr "自学习生效记录"
+
+msgid "Auto-Learning On"
+msgstr "自学习已启用"
+
+msgid "Auto-Learning Paused"
+msgstr "自学习已暂停"
+
+msgid "Autonomous Self-Learning & 1D-TCN Congestion Forecaster"
+msgstr "四层全自动自学习闭环与 1D-TCN 拥塞预测引擎"
+
+msgid "Autonomous Self-Learning, 1D-TCN & Human-in-the-Loop Discovery"
+msgstr "实时发现、自学习决策与人工一键兜底"
+
+msgid "CBF Shield Active [0.25x–1.50x]"
+msgstr "CBF 护栏生效 [0.25x–1.50x]"
+
+msgid "Circuit Breaker Fallback"
+msgstr "误差熔断回退公式态"
+
+msgid "Clear Learned"
+msgstr "清空自学习集"
+
+msgid "Cleared all autonomous learned sets."
+msgstr "已清空全部自学习动态集合。"
+
+msgid "Creates a highest-priority explicit rule at the top of Policy Steering. Explicit rules always override autonomous self-learning."
+msgstr "将在策略分流规则最顶端创建一条最高优先级显式硬规则，永久覆盖全部自学习决策。"
+
+msgid "Default Pool"
+msgstr "默认策略池"
+
+msgid "Destination IP / Subnet"
+msgstr "目标 IP / 网段"
+
+msgid "Discovered Domain / App"
+msgstr "实时发现域名 / 应用"
+
+msgid "Domain Suffix (preferred)"
+msgstr "域名后缀（推荐优先使用）"
+
+msgid "Enable Autonomous Self-Learning Engine (Master Switch)"
+msgstr "启用全自动自学习引擎（总开关）"
+
+msgid "Exclude IP"
+msgstr "排除该 IP"
+
+msgid "Excluded Shared CDN IP: "
+msgstr "已将共享 CDN IP 加入排除表："
+
+msgid "Flows / Traffic"
+msgstr "流数 / 流量"
+
+msgid "Human Override"
+msgstr "人工兜底"
+
+msgid "Ignore"
+msgstr "忽略"
+
+msgid "Ignored"
+msgstr "已排除"
+
+msgid "L1 · Auto-Promote Clean Non-CDN /24 Subnets (>=3 nodes in 10m -> 6h TTL)"
+msgstr "L1 · 纯净非共享 CDN 网段 /24 自动升格（10 分钟内学到 ≥3 节点自动升格 6 小时 TTL）"
+
+msgid "L1 · DPI Incremental DoH/SNI Backfill & Shared CDN IP Collision Guard (bans /24 & shrinks TTL to 60s on shared CDN IPs)"
+msgstr "L1 · DPI 增量 DoH/SNI 回填与共享 CDN IP 冲突防串线护栏（冲突节点自动禁 /24 并缩 TTL 至 60s）"
+
+msgid "L2 · Elephant Multi-Thread Download Auto-Aggregation (>=4 flows & >=2 MiB -> P2P Pool, Finance/Banking Excluded)"
+msgstr "L2 · 大流量多线程下载自动进 P2P 聚合池（并发 ≥4 流且 ≥2 MiB，自动排除银行金融白名单）"
+
+msgid "L3 · Active Low-Budget Hot-/24 RTT WAN Affinity Probing (<=3 probes/min, >15ms advantage × 2 wins -> 24h TTL)"
+msgstr "L3 · 热点 /24 低预算 RTT 线路亲和度探测（每分钟 ≤3 次，连续 2 次领先 >15ms 学入 24 小时 TTL）"
+
+msgid "L3 · Idle-Time L2-Anchored Self-Supervised Fine-Tuning (runs only when 1m CPU load < 0.35, RAM-only ring buffer)"
+msgstr "L3 · 闲时 L2 锚定自监督微调（仅在 1 分钟 CPU 负载 < 0.35 时触发，全内存环形缓冲不伤闪存）"
+
+msgid "L3 · Pure-C11 Pretrained 1D-TCN 6s Congestion Forecaster (362 params, CBF shield [0.25x–1.50x], 10% deadband, MAE circuit breaker)"
+msgstr "L3 · 纯 C11 预训练 1D-TCN 拥塞预测（362 参数 1.4 KB，CBF 钳位 [0.25x–1.50x]、10% 死区防抖、MAE 熔断回退）"
+
+msgid "Learned IP / Subnet"
+msgstr "学到的 IP / 网段"
+
+msgid "Learning Settings"
+msgstr "自学习开关"
+
+msgid "Live DPI Discovery"
+msgstr "实时 DPI 发现"
+
+msgid "No Routed WAN Available"
+msgstr "暂无可用路由宽带"
+
+msgid "No Shared CDN IP collisions detected in the last 30 minutes."
+msgstr "近 30 分钟内未检测到共享 CDN IP 冲突。"
+
+msgid "No active autonomous decisions yet. As traffic flows through DPI, DoH IPs, safe /24 subnets, P2P endpoints, and low-latency paths appear here transparently."
+msgstr "当前暂无活跃自学习记录。当流量经过 DPI 后，自动回填的 DoH IP、升格 /24、P2P 端点与低延迟亲和网段都会在此透明展示。"
+
+msgid "No domains or IPs excluded from self-learning."
+msgstr "当前未设置自学习排除项。"
+
+msgid "No live DPI flows discovered yet (requires rtl9617c-dpi kernel module)."
+msgstr "暂未发现实时 DPI 流量（需要内核加载 rtl9617c-dpi 模块）。"
+
+msgid "Observed Root Domains"
+msgstr "观测到的共用根域名"
+
+msgid "Or Destination IP / CIDR"
+msgstr "或目标 IP / CIDR 网段"
+
+msgid "Pin"
+msgstr "固化"
+
+msgid "Pin Permanent Rule"
+msgstr "固化为永久规则"
+
+msgid "Pin Rule"
+msgstr "固化规则"
+
+msgid "Pin as Permanent Explicit Rule (Human Override)"
+msgstr "一键固化为永久显式规则（人工兜底）"
+
+msgid "Pinned permanent explicit rule: "
+msgstr "已固化为最高优永久规则："
+
+msgid "Pretrained 1D-TCN ready — add routed WANs and enable orchestrator to forecast per-WAN congestion."
+msgstr "预训练 1D-TCN 基座已就绪——配置路由宽带并启用总控后即刻实时预测各线路未来 6 秒拥塞度。"
+
+msgid "Reason"
+msgstr "决策依据"
+
+msgid "Reset 1D-TCN"
+msgstr "重置 1D-TCN"
+
+msgid "Reset 1D-TCN weights to pretrained base."
+msgstr "已将 1D-TCN 权重重置为预训练基座并清除熔断状态。"
+
+msgid "Routing Status"
+msgstr "当前分流状态"
+
+msgid "SGD"
+msgstr "微调步"
+
+msgid "Samples"
+msgstr "样本数"
+
+msgid "Self-Learning Exclusion List (Never Auto-Learned)"
+msgstr "自学习排除表（以下域名 / IP 永不参与自学习）"
+
+msgid "Self-Learning Exclusion List (domains, IPs or /24 CIDRs, one per line)"
+msgstr "自学习排除表（域名、IP 或 /24 网段，每行一条）"
+
+msgid "Shared CDN"
+msgstr "共享 CDN"
+
+msgid "Shared CDN & Exclusions"
+msgstr "共享 CDN 冲突与排除表"
+
+msgid "Shared CDN Alerts"
+msgstr "条共享 CDN 冲突告警"
+
+msgid "Shared CDN Guard: when one IP serves multiple distinct root domains across different rules, /24 promotion is automatically blocked, TTL shrinks to 60s, and strict-reject kill-switches skip that IP. For multi-domain Cloudflare Anycast collisions on the same host, use Per-WAN Split DNS or OpenClash Fake-IP."
+msgstr "共享 CDN 防串线护栏：当同一目标 IP 同时承载多个归属不同规则的根域名时，系统自动禁止该段 /24 升格、将回填 TTL 压短至 60 秒，并保护断线严格阻断规则不误杀无辜域名。若同机同秒命中共用 Anycast 节点（如 Cloudflare），推荐配合「按 WAN 独立解析」或 OpenClash Fake-IP。"
+
+msgid "Shared CDN IP"
+msgstr "共享 CDN IP"
+
+msgid "Type"
+msgstr "类型"
+
+msgid "Warming up..."
+msgstr "采集中..."
