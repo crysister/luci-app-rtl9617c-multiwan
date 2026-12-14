@@ -756,3 +756,363 @@ html[data-argon-mode] .rtlmw {
 		grid-template-columns: 1fr;
 	}
 }
+
+/* ---- v2.3 Dual Mode Switcher (Scene Mode vs CCIE Pro Mode) ---- */
+.rtlmw .mw-mode-switch {
+	display: inline-flex;
+	align-items: center;
+	padding: 3px;
+	border-radius: 999px;
+	border: 1px solid var(--mw-border-2);
+	background: var(--mw-inset);
+	gap: 2px;
+}
+
+.rtlmw .mw-mode-btn {
+	border: 0;
+	background: transparent;
+	color: var(--mw-muted);
+	font-size: 12px;
+	font-weight: 600;
+	padding: 5px 13px;
+	border-radius: 999px;
+	cursor: pointer;
+	line-height: 1.25;
+	white-space: nowrap;
+	transition: background .16s ease, color .16s ease, box-shadow .16s ease;
+}
+
+.rtlmw .mw-mode-btn:hover:not(.is-active) {
+	color: var(--mw-text);
+}
+
+.rtlmw .mw-mode-btn.is-active {
+	background: var(--mw-accent-fill);
+	color: var(--mw-accent-ink);
+	box-shadow: 0 2px 6px rgba(0, 0, 0, .14);
+}
+
+/* ---- Consumer Scene Mode Wizard Cards (matching iptv-v2 refined family) ---- */
+.rtlmw .mw-scene-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
+	gap: 12px;
+	margin-bottom: 14px;
+}
+
+.rtlmw .mw-scene-card {
+	position: relative;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 15px 16px;
+	border-radius: var(--mw-radius);
+	border: 1.5px solid var(--mw-border);
+	background: var(--mw-inset);
+	cursor: pointer;
+	text-align: left;
+	transition: border-color .16s ease, background .16s ease, transform .12s ease, box-shadow .16s ease;
+}
+
+.rtlmw .mw-scene-card:hover {
+	border-color: var(--mw-accent);
+	transform: translateY(-1px);
+}
+
+.rtlmw .mw-scene-card.is-selected {
+	border-color: var(--mw-accent);
+	background: var(--mw-accent-soft);
+	box-shadow: 0 0 0 1px var(--mw-accent);
+}
+
+.rtlmw .mw-scene-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.rtlmw .mw-scene-title {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-size: 14px;
+	font-weight: 700;
+	color: var(--mw-text);
+}
+
+.rtlmw .mw-scene-ico {
+	width: 28px;
+	height: 28px;
+	border-radius: 8px;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	background: var(--mw-surface);
+	border: 1px solid var(--mw-border);
+	color: var(--mw-accent);
+	flex: none;
+}
+
+.rtlmw .mw-scene-card.is-selected .mw-scene-ico {
+	background: var(--mw-accent-fill);
+	border-color: var(--mw-accent-fill);
+	color: var(--mw-accent-ink);
+}
+
+.rtlmw .mw-scene-desc {
+	font-size: 12px;
+	line-height: 1.55;
+	color: var(--mw-muted);
+}
+
+.rtlmw .mw-scene-drawer {
+	padding: 14px 16px;
+	border-radius: var(--mw-radius);
+	border: 1px solid var(--mw-border);
+	background: var(--mw-inset);
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.rtlmw .mw-scene-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 10px;
+}
+
+/* ---- Crisp Toggle Switch ---- */
+.rtlmw .mw-switch {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	width: 44px;
+	height: 24px;
+	cursor: pointer;
+	flex: none;
+}
+
+.rtlmw .mw-switch input {
+	position: absolute;
+	opacity: 0;
+	width: 0;
+	height: 0;
+}
+
+.rtlmw .mw-switch-track {
+	position: relative;
+	width: 44px;
+	height: 24px;
+	border-radius: 999px;
+	background: var(--mw-border-2);
+	transition: background .18s ease;
+}
+
+.rtlmw .mw-switch-track::after {
+	content: "";
+	position: absolute;
+	top: 3px;
+	left: 3px;
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+	background: var(--mw-surface);
+	box-shadow: 0 1px 3px rgba(0, 0, 0, .25);
+	transition: transform .18s ease;
+}
+
+.rtlmw .mw-switch input:checked + .mw-switch-track {
+	background: var(--mw-good);
+}
+
+.rtlmw .mw-switch input:checked + .mw-switch-track::after {
+	transform: translateX(20px);
+}
+
+/* ---- Consumer WAN Health Cards ---- */
+.rtlmw .mw-wan-cards {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+	gap: 12px;
+	margin-bottom: 16px;
+}
+
+.rtlmw .mw-wan-card {
+	background: var(--mw-surface);
+	border: 1px solid var(--mw-border);
+	border-radius: var(--mw-radius);
+	padding: 15px 16px;
+	box-shadow: var(--mw-shadow);
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.rtlmw .mw-wan-card-top {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.rtlmw .mw-wan-metrics {
+	display: grid;
+	grid-template-columns: repeat(3, 1fr);
+	gap: 8px;
+}
+
+.rtlmw .mw-wan-metric {
+	padding: 8px 10px;
+	border-radius: 8px;
+	background: var(--mw-inset);
+	border: 1px solid var(--mw-border);
+}
+
+.rtlmw .mw-wan-metric-k {
+	font-size: 11px;
+	color: var(--mw-muted);
+}
+
+.rtlmw .mw-wan-metric-v {
+	font-size: 14px;
+	font-weight: 700;
+	font-family: var(--mw-mono);
+	margin-top: 2px;
+}
+
+/* ---- Auto-Pilot Progress & Multi-WAN Latency Comparison Bars ---- */
+.rtlmw .mw-ap-banner {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 12px;
+	padding: 12px 14px;
+	border-radius: var(--mw-radius-ctl);
+	border: 1px solid var(--mw-border);
+	background: var(--mw-inset);
+	margin-bottom: 12px;
+}
+
+.rtlmw .mw-ap-list {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.rtlmw .mw-ap-row {
+	display: grid;
+	grid-template-columns: minmax(150px, 1.2fr) minmax(220px, 2fr) auto;
+	gap: 12px;
+	align-items: center;
+	padding: 10px 12px;
+	border-radius: var(--mw-radius-ctl);
+	border: 1px solid var(--mw-border);
+	background: var(--mw-inset);
+}
+
+.rtlmw .mw-ap-bars {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+}
+
+.rtlmw .mw-ap-bar-item {
+	display: grid;
+	grid-template-columns: 76px 1fr 56px;
+	align-items: center;
+	gap: 8px;
+	font-size: 11px;
+}
+
+.rtlmw .mw-ap-bar-track {
+	height: 6px;
+	border-radius: 999px;
+	background: var(--mw-surface);
+	border: 1px solid var(--mw-border);
+	overflow: hidden;
+}
+
+.rtlmw .mw-ap-bar-fill {
+	height: 100%;
+	border-radius: 999px;
+	background: var(--mw-muted);
+}
+
+.rtlmw .mw-ap-bar-fill.is-win {
+	background: var(--mw-good);
+}
+
+/* ---- CCIE Pro Mode 8-Stage Data-Plane Pipeline ---- */
+.rtlmw .mw-pipe-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+	gap: 8px;
+	margin-bottom: 12px;
+}
+
+.rtlmw .mw-pipe-stage {
+	padding: 10px 11px;
+	border-radius: var(--mw-radius-ctl);
+	border: 1px solid var(--mw-border);
+	background: var(--mw-inset);
+}
+
+.rtlmw .mw-pipe-stage-name {
+	font-size: 11px;
+	font-weight: 700;
+	color: var(--mw-accent);
+	margin-bottom: 4px;
+}
+
+.rtlmw .mw-pipe-stage-val {
+	font-size: 14px;
+	font-weight: 700;
+	font-family: var(--mw-mono);
+}
+
+.rtlmw .mw-pipe-stage-sub {
+	font-size: 11px;
+	color: var(--mw-muted);
+	font-family: var(--mw-mono);
+	margin-top: 2px;
+}
+
+/* ---- Pending Unapplied Changes Banner & Collapsible Details ---- */
+.rtlmw .mw-pending-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 10px;
+	padding: 11px 15px;
+	border-radius: var(--mw-radius);
+	border: 1px solid var(--mw-warn);
+	background: var(--mw-warn-soft);
+	margin-bottom: 14px;
+}
+
+.rtlmw details.mw-adv-details {
+	margin-top: 10px;
+	border: 1px solid var(--mw-border);
+	border-radius: var(--mw-radius-ctl);
+	padding: 10px 12px;
+	background: var(--mw-inset);
+}
+
+.rtlmw details.mw-adv-details summary {
+	cursor: pointer;
+	font-size: 12px;
+	font-weight: 700;
+	color: var(--mw-accent);
+	user-select: none;
+}
+
+@media (max-width: 760px) {
+	.rtlmw .mw-ap-row {
+		grid-template-columns: 1fr;
+	}
+}

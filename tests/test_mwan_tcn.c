@@ -88,6 +88,46 @@ int main(void) {
 	tcn_state_init(st);
 	CHECK("reset_clears_breaker", st->breaker_tripped == 0 && st->train_steps == 0);
 
+	/* 7. Concurrent multi-WAN TCP handshake RTT prober (loopback listener + refused port) */
+	{
+		int lfd = socket(AF_INET, SOCK_STREAM, 0);
+		CHECK("probe_listen_sock", lfd >= 0);
+		struct sockaddr_in la;
+		memset(&la, 0, sizeof(la));
+		la.sin_family = AF_INET;
+		la.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+		la.sin_port = 0;
+		socklen_t lalen = sizeof(la);
+		int ok_bind = (lfd >= 0 && bind(lfd, (struct sockaddr *)&la, sizeof(la)) == 0 &&
+		               listen(lfd, 8) == 0 && getsockname(lfd, (struct sockaddr *)&la, &lalen) == 0);
+		CHECK("probe_listen_ready", ok_bind);
+		int lport = ntohs(la.sin_port);
+
+		MwanTcpProbeWan wans[2];
+		memset(wans, 0, sizeof(wans));
+		snprintf(wans[0].id, sizeof(wans[0].id), "wan1");
+		snprintf(wans[0].src_ip, sizeof(wans[0].src_ip), "127.0.0.1");
+		snprintf(wans[1].id, sizeof(wans[1].id), "wan2");
+		snprintf(wans[1].src_ip, sizeof(wans[1].src_ip), "127.0.0.1");
+
+		MwanTcpProbeRes res[2];
+		int cnt = mwan_probe_tcp_multi("127.0.0.1", lport, 500, wans, 2, res);
+		CHECK("probe_tcp_count", cnt == 2);
+		CHECK("probe_tcp_both_ok", res[0].ok == 1 && res[1].ok == 1);
+		CHECK("probe_tcp_rtt_valid", res[0].rtt_ms > 0.0 && res[0].rtt_ms < 250.0 &&
+		                             res[1].rtt_ms > 0.0 && res[1].rtt_ms < 250.0);
+
+		/* Invalid IP rejected cleanly */
+		CHECK("probe_tcp_bad_ip", mwan_probe_tcp_multi("not-an-ip", 443, 200, wans, 1, res) == -1);
+		if (lfd >= 0)
+			close(lfd);
+
+		/* Closed port fails cleanly with refused */
+		MwanTcpProbeRes res2[1];
+		int cnt2 = mwan_probe_tcp_multi("127.0.0.1", lport, 300, wans, 1, res2);
+		CHECK("probe_tcp_closed_fails", cnt2 == 1 && res2[0].ok == 0);
+	}
+
 	free(st);
 	free(st2);
 	printf("test_mwan_tcn.c: %d passed, %d failed\n", g_pass, g_fail);

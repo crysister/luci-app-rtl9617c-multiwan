@@ -275,3 +275,25 @@ echo "=== 5. NFT MWAN ===" && nft list table inet rtl9617c_mwan 2>/dev/null
 echo "=== 6. FW4 ===" && fw4 check && echo "fw4 OK"
 echo "=== 7. FE HW ===" && cat /sys/kernel/debug/4f4300000.ethernet/resources 2>/dev/null
 ```
+
+
+---
+
+## 六、v2.3.0 新特性：双界面模式与智能试跑自动归类（Auto-Pilot）
+
+### 1. 场景模式 vs 专业版 (CCIE) 一键切换
+页面右上角提供全局模式切换胶囊（持久化保存至 UCI 与浏览器本地）：
+- **场景模式（默认，推荐家庭与新手）**：
+  - 驾驶舱提供简洁的多宽带实时速率卡片、交互式吞吐/延迟折线图、流量流向拓扑与智能试跑对比条；
+  - 切换与分流页提供 **5 张一键场景卡**（智能均衡叠加 / 按运营商智能直连 / 游戏与直播低延迟 / 主备无缝切换 / 主线满载溢流），选完即自动编排底层策略池、P2P 叠加池与运营商直连规则；
+  - 添加规则采用 3 步极简向导（选应用或设备 → 选出口宽带 → 选断线策略），高级参数折叠隐藏。
+- **专业版 (CCIE)（面向资深网络运维）**：
+  - 保留全部多算法策略池、P2P 协同、全字段显式规则排序、5 套国内运营商 CIDR 在线更新/手工导入、自定义 IP 集、1D-TCN 拥塞预测、FE `SMAC`/`EIF` 预算与透明代理优先级拓扑；
+  - 新增 **CCIE 8 阶数据面流水线与内核路由实时透视**（直查 `ip -4/-6 rule`、策略路由表 `120–149` 与 `nft list table inet rtl9617c_mwan`）；
+  - 支持完整配置与 Auto-Pilot 试跑规则的 **JSON / OpenWrt UCI 导入导出**。
+
+### 2. 智能试跑 · 自动优选归类（Auto-Pilot）
+- **独立开关**：可在场景模式、驾驶舱或高级设置中一键开启/关闭（`option autopilot_enabled`）。
+- **并发多线 TCP 握手测速（不怕禁 ping）**：内置纯 C11 并发非阻塞 `rtl9617c-mwan-tcn probe-tcp` 探针，直接测量常用应用/域名在多条宽带上的真实 TCP SYN→SYN-ACK 延迟、抖动与建连成功率，并自动跳过共享 CDN 冲突 IP。
+- **自动归类生效（Tier 3a）**：样本数与置信度达标后自动归类到最优宽带（写入 `@mwan_ap_<wan>_v4/v6` 并联动 Per-WAN Split DNS），优先级严格低于人工显式规则。
+- **关闭开关不丢成绩单，随时导出微调**：关闭 `autopilot_enabled` 会立即停止 Tier-3a 自动分流，但试跑数据完整保留在 `/etc/rtl9617c-multiwan/autopilot.json`，随时可点 **「导出微调 (JSON/UCI)」** 离线修改后重新导入或一键转为固定显式规则。

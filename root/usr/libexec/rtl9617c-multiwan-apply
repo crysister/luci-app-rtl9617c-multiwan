@@ -10,6 +10,12 @@ import * as nft from 'rtl9617c.multiwan_nft';
 import * as hw from 'rtl9617c.multiwan_hw';
 import * as catalog_mod from 'rtl9617c.multiwan_catalog';
 import * as learn from 'rtl9617c.multiwan_learn';
+import * as autopilot from 'rtl9617c.multiwan_autopilot';
+
+function load_ap_vrules(cfg, health) {
+	let ap = autopilot.load_autopilot_state();
+	return autopilot.build_autopilot_virtual_rules(ap, cfg, health);
+}
 
 function ensure_dir(p) {
 	if (!access(p, 'r'))
@@ -427,7 +433,8 @@ function apply_nft_ruleset(compiled, cfg, health_map, hot_reload, pool_runtimes,
 			pool_runtimes: pool_runtimes || {},
 			catalog: xo.catalog,
 			split_dns_pins: xo.split_dns_pins || [],
-			tcn_factors: xo.tcn_factors || {}
+			tcn_factors: xo.tcn_factors || {},
+			autopilot_vrules: xo.autopilot_vrules || []
 		});
 		writefile(topo.NFT_INCLUDE_PATH, hot_text);
 		let rc = system(['/usr/sbin/nft', '-f', topo.NFT_INCLUDE_PATH]);
@@ -441,7 +448,8 @@ function apply_nft_ruleset(compiled, cfg, health_map, hot_reload, pool_runtimes,
 		pool_runtimes: pool_runtimes || {},
 		catalog: xo.catalog,
 		split_dns_pins: xo.split_dns_pins || [],
-		tcn_factors: xo.tcn_factors || {}
+		tcn_factors: xo.tcn_factors || {},
+		autopilot_vrules: xo.autopilot_vrules || []
 	});
 	writefile(topo.NFT_INCLUDE_PATH, text);
 	let rc = system(['/usr/sbin/nft', '-f', topo.NFT_INCLUDE_PATH]);
@@ -721,13 +729,15 @@ if (cmd == 'preview') {
 	let netifd = hw.read_netifd_interfaces();
 	let app_cat = catalog_mod.load_app_catalog();
 	let sd_info = catalog_mod.resolve_wan_split_dns(compiled, netifd, health);
-	let dm = catalog_mod.render_dnsmasq_nftset_conf(compiled, cfg, app_cat, sd_info, health);
+	let ap_vrules = load_ap_vrules(cfg, health);
+	let dm = catalog_mod.render_dnsmasq_nftset_conf(compiled, cfg, app_cat, sd_info, health, ap_vrules);
 	let nft_text = nft.render_nft_ruleset(compiled, cfg, health, {
 		hot_reload: false,
 		pool_runtimes: prt,
 		catalog: app_cat,
 		split_dns_pins: dm.output_pins,
-		tcn_factors: trk.tcn_factors || {}
+		tcn_factors: trk.tcn_factors || {},
+		autopilot_vrules: ap_vrules
 	});
 	let ip_rules = nft.build_ip_rules(compiled);
 	print(sprintf('%J\n', {
@@ -779,11 +789,13 @@ if (cmd == 'reload_rules') {
 	let netifd = hw.read_netifd_interfaces();
 	let app_cat = catalog_mod.load_app_catalog();
 	let sd_info = catalog_mod.resolve_wan_split_dns(compiled, netifd, health);
-	let dm = catalog_mod.render_dnsmasq_nftset_conf(compiled, cfg, app_cat, sd_info, health);
+	let ap_vrules = load_ap_vrules(cfg, health);
+	let dm = catalog_mod.render_dnsmasq_nftset_conf(compiled, cfg, app_cat, sd_info, health, ap_vrules);
 	let nft_res = apply_nft_ruleset(compiled, cfg, health, true, prt, {
 		catalog: app_cat,
 		split_dns_pins: dm.output_pins,
-		tcn_factors: trk.tcn_factors || {}
+		tcn_factors: trk.tcn_factors || {},
+		autopilot_vrules: ap_vrules
 	});
 	let dm_res = write_dnsmasq_conf(u, dm);
 	let rules = apply_ip_rules(compiled, netifd);
@@ -831,10 +843,13 @@ if (cmd == 'reset_counters') {
 	let netifd = hw.read_netifd_interfaces();
 	let app_cat = catalog_mod.load_app_catalog();
 	let sd_info = catalog_mod.resolve_wan_split_dns(compiled, netifd, health);
-	let dm = catalog_mod.render_dnsmasq_nftset_conf(compiled, cfg, app_cat, sd_info, health);
+	let ap_vrules = load_ap_vrules(cfg, health);
+	let dm = catalog_mod.render_dnsmasq_nftset_conf(compiled, cfg, app_cat, sd_info, health, ap_vrules);
 	let res = apply_nft_ruleset(compiled, cfg, health, true, trk.pools || {}, {
 		catalog: app_cat,
-		split_dns_pins: dm.output_pins
+		split_dns_pins: dm.output_pins,
+		tcn_factors: trk.tcn_factors || {},
+		autopilot_vrules: ap_vrules
 	});
 	print(sprintf('%J\n', { ok: res.ok, action: 'reset_counters' }));
 	exit(res.ok ? 0 : 1);
@@ -903,6 +918,17 @@ if (cmd == 'reset_tcn') {
 	exit(rc == 0 ? 0 : 1);
 }
 
+if (cmd == 'reset_autopilot') {
+	let fresh = autopilot.make_autopilot_state(time(), cfg.global.autopilot_trial_hours);
+	autopilot.save_autopilot_state(fresh, topo.AUTOPILOT_PERSIST_PATH);
+	if (access(topo.AUTOPILOT_RUNTIME_PATH, 'r'))
+		unlink(topo.AUTOPILOT_RUNTIME_PATH);
+	ensure_dir(topo.STATE_DIR);
+	writefile(topo.STATE_DIR + '/autopilot.reload', sprintf('%d\n', time()));
+	print(sprintf('%J\n', { ok: true, action: 'reset_autopilot' }));
+	exit(0);
+}
+
 if (cmd == 'apply') {
 	if (!cfg.global.enabled) {
 		remove_nft_ruleset();
@@ -925,11 +951,13 @@ if (cmd == 'apply') {
 	let netifd = hw.read_netifd_interfaces();
 	let app_cat = catalog_mod.load_app_catalog();
 	let sd_info = catalog_mod.resolve_wan_split_dns(compiled, netifd, health);
-	let dm = catalog_mod.render_dnsmasq_nftset_conf(compiled, cfg, app_cat, sd_info, health);
+	let ap_vrules = load_ap_vrules(cfg, health);
+	let dm = catalog_mod.render_dnsmasq_nftset_conf(compiled, cfg, app_cat, sd_info, health, ap_vrules);
 	let nft_res = apply_nft_ruleset(compiled, cfg, health, true, prt, {
 		catalog: app_cat,
 		split_dns_pins: dm.output_pins,
-		tcn_factors: trk.tcn_factors || {}
+		tcn_factors: trk.tcn_factors || {},
+		autopilot_vrules: ap_vrules
 	});
 	let dm_res = write_dnsmasq_conf(u, dm);
 	let rules = apply_ip_rules(compiled, netifd);

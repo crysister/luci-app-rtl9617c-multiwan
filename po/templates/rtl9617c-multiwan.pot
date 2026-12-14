@@ -1,7 +1,5 @@
 msgid ""
-msgstr ""
-"Content-Type: text/plain; charset=UTF-8\n"
-"Project-Id-Version: luci-app-rtl9617c-multiwan 1.0.0\n"
+msgstr "Content-Type: text/plain; charset=UTF-8\n"
 
 msgid "(leave blank to keep unchanged)"
 msgstr ""
@@ -851,7 +849,6 @@ msgstr ""
 
 msgid "Open IPTV v2"
 msgstr ""
-
 
 msgid "1. Multi-WAN Pools & Smart Session Persistence"
 msgstr ""
@@ -1718,4 +1715,643 @@ msgid "Type"
 msgstr ""
 
 msgid "Warming up..."
+msgstr ""
+
+msgid "(No policy routing tables active)"
+msgstr ""
+
+msgid "(table inet rtl9617c_mwan not loaded)"
+msgstr ""
+
+msgid "+ Add Routing Rule"
+msgstr ""
+
+msgid "0% CPU Offload"
+msgstr ""
+
+msgid "1. Choose Your Multi-WAN Scenario"
+msgstr ""
+
+msgid "1. Rule Name"
+msgstr ""
+
+msgid "2. Route Via Broadband Line"
+msgstr ""
+
+msgid "24 Hours Trial"
+msgstr ""
+
+msgid "3 Days Trial (Rec.)"
+msgstr ""
+
+msgid "3. Custom App & Device Routing Rules"
+msgstr ""
+
+msgid "3. If Selected Line Goes Offline"
+msgstr ""
+
+msgid "7 Days Trial"
+msgstr ""
+
+msgid "ASIC Hardware Acceleration"
+msgstr ""
+
+msgid "Activate This Scene"
+msgstr ""
+
+msgid "Active Scenario & Auto-Pilot"
+msgstr ""
+
+msgid "Active · Auto-Classify"
+msgstr ""
+
+msgid "Active-Standby Failover"
+msgstr ""
+
+msgid "Add Broadband Lines →"
+msgstr ""
+
+msgid "Advanced Match Options (ISP, Ports, Split DNS)"
+msgstr ""
+
+msgid "Application / Domain & Probe Target"
+msgstr ""
+
+msgid "Apply Changes Now"
+msgstr ""
+
+msgid "Apply immediately after import (when orchestrator is enabled)"
+msgstr ""
+
+msgid "Apply scene failed"
+msgstr ""
+
+msgid "Applying Scene Preset"
+msgstr ""
+
+msgid "Auto Fallback"
+msgstr ""
+
+msgid "Auto-Classify & Steer Winners (Recommended)"
+msgstr ""
+
+msgid "Auto-Pilot Off"
+msgstr ""
+
+msgid "Auto-Pilot On"
+msgstr ""
+
+msgid "Auto-Pilot Smart Trial & Auto-Classification"
+msgstr ""
+
+msgid "Auto-Pilot Smart Trial & Auto-Classification Tuning"
+msgstr ""
+
+msgid "Auto-Pilot Trial Rules (Editable Fine-Tune)"
+msgstr ""
+
+msgid "Auto-Pilot is actively observing DPI apps & domains. As traffic runs across your WANs, multi-line TCP handshake RTT comparisons will appear here automatically."
+msgstr ""
+
+msgid "Auto-Pilot settings saved."
+msgstr ""
+
+msgid "Auto-Pilot smart trial & auto-classification enabled."
+msgstr ""
+
+msgid "Auto-Pilot trial window updated."
+msgstr ""
+
+msgid "Auto-Pilot turned off. Saved trial results remain available for export and manual fine-tuning."
+msgstr ""
+
+msgid "Auto-Routed"
+msgstr ""
+
+msgid "Automatically monitors EWMA latency across all online broadband lines and dynamically routes gaming & general traffic via the lowest-ping path."
+msgstr ""
+
+msgid "Automatically steers Telecom, Unicom, Mobile & CERNET destinations out their matching broadband line, balancing all remaining traffic cleanly."
+msgstr ""
+
+msgid "Automatically switch back when primary recovers"
+msgstr ""
+
+msgid "Avg Saved"
+msgstr ""
+
+msgid "Awaiting multi-WAN TCP RTT samples..."
+msgstr ""
+
+msgid "Broadband Lines Online"
+msgstr ""
+
+msgid "CCIE Data-Plane Pipeline & Live Kernel Inspector"
+msgstr ""
+
+msgid "Categories:"
+msgstr ""
+
+msgid "Change Scenario"
+msgstr ""
+
+msgid "Change Scenario →"
+msgstr ""
+
+msgid "Classification Action Mode"
+msgstr ""
+
+msgid "Click \"Inspect Live Kernel\" to query real-time ip rules, policy routing tables 120–149, nftables table counters, and 8-stage packet pipeline telemetry."
+msgstr ""
+
+msgid "Completed multi-WAN TCP probe round ("
+msgstr ""
+
+msgid "Confidence"
+msgstr ""
+
+msgid "Configure multi-WAN TCP handshake trial parameters, minimum samples, latency advantage threshold, and max managed rules. Turning off Auto-Pilot stops live Tier-3a steering immediately while preserving /etc/rtl9617c-multiwan/autopilot.json for export and manual fine-tuning."
+msgstr ""
+
+msgid "Consumer Scene Mode · Multi-Broadband Overview"
+msgstr ""
+
+msgid "Consumer Scene Mode · Smart Multi-WAN"
+msgstr ""
+
+msgid "Continuous Auto"
+msgstr ""
+
+msgid "Continuous optimization mode"
+msgstr ""
+
+msgid "Continuously picks the lowest-latency healthy broadband line with anti-flapping hysteresis and prioritizes gaming traffic automatically."
+msgstr ""
+
+msgid "Copied to clipboard."
+msgstr ""
+
+msgid "Copy"
+msgstr ""
+
+msgid "Current: "
+msgstr ""
+
+msgid "Custom Pro Topology"
+msgstr ""
+
+msgid "Destination ISP Network"
+msgstr ""
+
+msgid "Destination Ports (TCP/UDP)"
+msgstr ""
+
+msgid "Device"
+msgstr ""
+
+msgid "Download"
+msgstr ""
+
+msgid "Download File"
+msgstr ""
+
+msgid "Dual ISP"
+msgstr ""
+
+msgid "Edit Traffic Rule"
+msgstr ""
+
+msgid "Enable Auto-Pilot Smart Trial & Auto-Classification"
+msgstr ""
+
+msgid "Enable Auto-Pilot to trial-run your frequent apps & domains across WANs and automatically steer each one to the faster, lower-latency line. Even if you turn it off later, results remain exportable for manual fine-tuning."
+msgstr ""
+
+msgid "Enable BT / Multi-Thread Download Bandwidth Aggregation"
+msgstr ""
+
+msgid "Even when Auto-Pilot is turned off, all persisted trial classifications remain exportable here. Edit targets, domains, or failover behavior freely and re-import as explicit rules."
+msgstr ""
+
+msgid "Excluded"
+msgstr ""
+
+msgid "Excluded from Auto-Pilot: "
+msgstr ""
+
+msgid "Export"
+msgstr ""
+
+msgid "Export Auto-Pilot Rules"
+msgstr ""
+
+msgid "Export Config"
+msgstr ""
+
+msgid "Export Configuration & Auto-Pilot Rules"
+msgstr ""
+
+msgid "Export Scope"
+msgstr ""
+
+msgid "Export failed"
+msgstr ""
+
+msgid "Export for Fine-Tune"
+msgstr ""
+
+msgid "Fail"
+msgstr ""
+
+msgid "Failover Behavior"
+msgstr ""
+
+msgid "Format"
+msgstr ""
+
+msgid "Full Multi-WAN Policy (Pools, Rules, IP-Sets & Auto-Pilot)"
+msgstr ""
+
+msgid "Gaming & Low-Latency First"
+msgstr ""
+
+msgid "General / Balanced Only"
+msgstr ""
+
+msgid "Generating export..."
+msgstr ""
+
+msgid "Generating pools, rules and applying to kernel data plane..."
+msgstr ""
+
+msgid "Go to WAN Services →"
+msgstr ""
+
+msgid "High Avail."
+msgstr ""
+
+msgid "IP-sets"
+msgstr ""
+
+msgid "ISP-Aware Direct Routing"
+msgstr ""
+
+msgid "Import"
+msgstr ""
+
+msgid "Import Fine-Tuned JSON"
+msgstr ""
+
+msgid "Import Fine-Tuned JSON Configuration"
+msgstr ""
+
+msgid "Import Mode"
+msgstr ""
+
+msgid "Import Rules"
+msgstr ""
+
+msgid "Inspect Live Kernel"
+msgstr ""
+
+msgid "Interface Mode"
+msgstr ""
+
+msgid "JSON (Editable & Re-Importable)"
+msgstr ""
+
+msgid "JSON Content"
+msgstr ""
+
+msgid "Keeps daily web, banking & gaming rock-solid with Smart Session Persistence while automatically aggregating BT/multi-thread downloads across all lines."
+msgstr ""
+
+msgid "Latency"
+msgstr ""
+
+msgid "Line Load"
+msgstr ""
+
+msgid "Live Combined Throughput"
+msgstr ""
+
+msgid "Live broadband speeds, visual traffic flow, automatic app trial optimization, and zero-CPU ASIC hardware acceleration at a glance."
+msgstr ""
+
+msgid "Live nftables Table"
+msgstr ""
+
+msgid "Load Local JSON File"
+msgstr ""
+
+msgid "Loading export..."
+msgstr ""
+
+msgid "Loss"
+msgstr ""
+
+msgid "Low Ping"
+msgstr ""
+
+msgid "Manual Rule"
+msgstr ""
+
+msgid "Match App Categories (Optional)"
+msgstr ""
+
+msgid "Match Specific Apps"
+msgstr ""
+
+msgid "Match Website Domains (Optional)"
+msgstr ""
+
+msgid "Matched Apps / Devices"
+msgstr ""
+
+msgid "Max Auto-Classified Items"
+msgstr ""
+
+msgid "Measures real multi-WAN TCP handshake RTT & reliability for your frequent apps/domains (works even when ICMP ping is blocked), skips Shared CDN collisions, and automatically classifies winners to the optimal WAN. Turning it off preserves all trial results for export & manual fine-tuning."
+msgstr ""
+
+msgid "Merge Rules Only (Fine-Tuned Auto-Pilot / Custom Rules)"
+msgstr ""
+
+msgid "Min Latency Advantage (ms)"
+msgstr ""
+
+msgid "Min Samples Per WAN"
+msgstr ""
+
+msgid "Multi-Broadband Live Status & Smart Auto-Pilot"
+msgstr ""
+
+msgid "Multi-WAN Orchestrator Active"
+msgstr ""
+
+msgid "Multi-WAN Scenarios & Auto-Pilot Steering"
+msgstr ""
+
+msgid "Multi-WAN TCP RTT · Jitter · OK/Total · Score"
+msgstr ""
+
+msgid "Need custom Multi-WAN pools, PCC/Overflow algorithms, China ISP CIDR updates, or raw IP-Sets?"
+msgstr ""
+
+msgid "No active routed WAN services found yet. Add your broadband lines in Services & Port Binding first. "
+msgstr ""
+
+msgid "No broadband lines configured yet. "
+msgstr ""
+
+msgid "No custom routing rules yet. Your chosen Scenario & Auto-Pilot handle all traffic automatically — add a rule only when you want to pin a specific app, website, or device to one broadband line."
+msgstr ""
+
+msgid "No matching app found."
+msgstr ""
+
+msgid "OpenWrt UCI Config Snippet"
+msgstr ""
+
+msgid "Optional: LAN device IP (e.g. 192.168.2.50)"
+msgstr ""
+
+msgid "Optional: Specific LAN Device IP"
+msgstr ""
+
+msgid "Optional: one domain per line, e.g. bilibili.com, steampowered.com"
+msgstr ""
+
+msgid "Overflow Trigger Load:"
+msgstr ""
+
+msgid "Paste an exported JSON configuration (or pick a .json file) after fine-tuning targets, domains, or pools. Every rule is strictly validated before touching UCI."
+msgstr ""
+
+msgid "Paused · Exportable"
+msgstr ""
+
+msgid "Pending"
+msgstr ""
+
+msgid "Per-WAN Split DNS (Prevents Shared CDN Collision)"
+msgstr ""
+
+msgid "Pick a ready-made multi-broadband scenario in one click, let Auto-Pilot trial-run and steer apps to the fastest line, or pin favorite apps & devices effortlessly."
+msgstr ""
+
+msgid "Policy Tables (120–149)"
+msgstr ""
+
+msgid "Port"
+msgstr ""
+
+msgid "Primary Bandwidth Overflow"
+msgstr ""
+
+msgid "Primary Broadband Line:"
+msgstr ""
+
+msgid "Primary Line:"
+msgstr ""
+
+msgid "Prioritizes your main broadband line until load hits the threshold (e.g. 80%), then smoothly overflows new connections onto backup lines."
+msgstr ""
+
+msgid "Pro Mode (CCIE)"
+msgstr ""
+
+msgid "Pro Mode (CCIE) · Optical Gateway Control Plane"
+msgstr ""
+
+msgid "Pro Mode (CCIE) · Policy Engine & Data Plane"
+msgstr ""
+
+msgid "Probe"
+msgstr ""
+
+msgid "Probe failed"
+msgstr ""
+
+msgid "Probe requires >= 2 online WANs"
+msgstr ""
+
+msgid "Probes"
+msgstr ""
+
+msgid "Promote"
+msgstr ""
+
+msgid "Promote All to Rules"
+msgstr ""
+
+msgid "Promote failed"
+msgstr ""
+
+msgid "Promoted "
+msgstr ""
+
+msgid "Promoted rule: "
+msgstr ""
+
+msgid "Promoted to permanent rule: "
+msgstr ""
+
+msgid "Quick Add Traffic Rule"
+msgstr ""
+
+msgid "Ready: "
+msgstr ""
+
+msgid "Real-time multi-line throughput, smart session persistence, P2P aggregation, 8-stage kernel pipeline inspector, 1D-TCN forecasting, and 0% CPU FE hardware offload."
+msgstr ""
+
+msgid "Recommended"
+msgstr ""
+
+msgid "Refresh Kernel State"
+msgstr ""
+
+msgid "Replace All Pools, Rules & IP-Sets (Full Policy Restore)"
+msgstr ""
+
+msgid "Reset Auto-Pilot trial history."
+msgstr ""
+
+msgid "Reset Trial"
+msgstr ""
+
+msgid "Routes all traffic via your chosen primary broadband line and switches seamlessly to backup lines within seconds if the primary drops or fake-ups."
+msgstr ""
+
+msgid "Save Auto-Pilot"
+msgstr ""
+
+msgid "Scene Mode"
+msgstr ""
+
+msgid "Scene activated: "
+msgstr ""
+
+msgid "Search 378 apps (e.g. WeChat, Bilibili, Steam, Honor of Kings)..."
+msgstr ""
+
+msgid "Shared CDN Guarded"
+msgstr ""
+
+msgid "Smart Balanced + Aggregation"
+msgstr ""
+
+msgid "Smart Spill"
+msgstr ""
+
+msgid "Software"
+msgstr ""
+
+msgid "Standby — Enable to Activate"
+msgstr ""
+
+msgid "Strict No-Leak"
+msgstr ""
+
+msgid "Strict No-Leak (Block traffic if line is offline)"
+msgstr ""
+
+msgid "Switch to Pro Mode (CCIE) →"
+msgstr ""
+
+msgid "Switch to backup WAN smoothly (Recommended)"
+msgstr ""
+
+msgid "TCP Probe Budget (targets/min)"
+msgstr ""
+
+msgid "Target Broadband"
+msgstr ""
+
+msgid "Tier 3a · @mwan_ap_<wan> + Split DNS · Subordinated to Explicit Rules"
+msgstr ""
+
+msgid "Toggle Auto-Pilot"
+msgstr ""
+
+msgid "Tracked"
+msgstr ""
+
+msgid "Trial & Recommend Only (Manual Promote / Export)"
+msgstr ""
+
+msgid "Trial Progress"
+msgstr ""
+
+msgid "Trial Window Hours (0 = Continuous)"
+msgstr ""
+
+msgid "Trialing"
+msgstr ""
+
+msgid "Trialing (Suggest Only)"
+msgstr ""
+
+msgid "Type an app name above to pick individual apps, or select category pills above."
+msgstr ""
+
+msgid "Upload"
+msgstr ""
+
+msgid "Validate & Import"
+msgstr ""
+
+msgid "Winner / Gain"
+msgstr ""
+
+msgid "You have saved changes that are not yet active in the kernel data plane."
+msgstr ""
+
+msgid "apps"
+msgstr ""
+
+msgid "e.g. Work Laptop or Gaming -> Telecom"
+msgstr ""
+
+msgid "entries into editable explicit rules."
+msgstr ""
+
+msgid "hardware-accelerated flows"
+msgstr ""
+
+msgid "ip -4/-6 rule"
+msgstr ""
+
+msgid "items"
+msgstr ""
+
+msgid "left"
+msgstr ""
+
+msgid "nftables Active"
+msgstr ""
+
+msgid "nftables Idle"
+msgstr ""
+
+msgid "pkts"
+msgstr ""
+
+msgid "pools"
+msgstr ""
+
+msgid "routed"
+msgstr ""
+
+msgid "rules"
+msgstr ""
+
+msgid "sets"
+msgstr ""
+
+msgid "targets"
+msgstr ""
+
+msgid "window complete"
 msgstr ""

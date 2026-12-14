@@ -426,6 +426,7 @@ export function parse_nft_telemetry_json(raw, opts) {
 		proxy_out_counters: {},
 		split_dns_counters: {},
 		affinity_counters: {},
+		autopilot_counters: {},
 		sticky_counts: {},
 		sticky_total: 0,
 		p2p_ep_count: 0,
@@ -434,6 +435,7 @@ export function parse_nft_telemetry_json(raw, opts) {
 		dom_set_ips: {},
 		dom24_set_counts: {},
 		affinity_set_counts: {},
+		autopilot_set_counts: {},
 		isp_set_counts: {},
 		sticky_entries: [],
 		sticky_index: {}
@@ -487,6 +489,8 @@ export function parse_nft_telemetry_json(raw, opts) {
 				add_counter(res.split_dns_counters, parts[2], ctr.packets, ctr.bytes);
 			} else if (kind == 'affinity' && parts[2]) {
 				add_counter(res.affinity_counters, parts[2], ctr.packets, ctr.bytes);
+			} else if (kind == 'autopilot' && parts[2]) {
+				add_counter(res.autopilot_counters, parts[2], ctr.packets, ctr.bytes);
 			}
 			continue;
 		}
@@ -497,6 +501,16 @@ export function parse_nft_telemetry_json(raw, opts) {
 			let cnt = length(elems);
 			if (sname == 'mwan_p2p_ep_v4' || sname == 'mwan_p2p_ep_v6') {
 				res.p2p_ep_count += cnt;
+				continue;
+			}
+			let apm = match(sname, /^mwan_ap_([a-z][a-z0-9_]*)_(v4|v6)$/);
+			if (apm) {
+				let asid = apm[1];
+				let afam = apm[2];
+				if (!exists(res.autopilot_set_counts, asid))
+					res.autopilot_set_counts[asid] = { v4: 0, v6: 0, total: 0 };
+				res.autopilot_set_counts[asid][afam] = cnt;
+				res.autopilot_set_counts[asid].total += cnt;
 				continue;
 			}
 			let dm = match(sname, /^mwan_dom_([a-z][a-z0-9_]*)_(v4|v6)$/);
@@ -719,4 +733,78 @@ export function read_netifd_interfaces() {
 		}
 	} catch (e) {}
 	return by_name;
+}
+
+/**
+ * CCIE / Pro Mode live kernel inspection: ip rules, policy routing tables 120..149,
+ * live nftables table listing, and structured 7-stage packet-path counter summary.
+ */
+export function read_pro_kernel_inspect(compiled) {
+	let ip4_rules = run_capture('ip -4 rule show 2>/dev/null') || '';
+	let ip6_rules = run_capture('ip -6 rule show 2>/dev/null') || '';
+	let nft_text = run_capture('/usr/sbin/nft list table inet rtl9617c_mwan 2>/dev/null') || '';
+	let nft_tel = read_nft_telemetry({ include_entries: false });
+
+	let tables = [];
+	for (let s in ((compiled && compiled.services) || [])) {
+		let meta = (compiled && compiled.service_meta) ? compiled.service_meta[s.id] : null;
+		if (!s.enabled || !topo.is_route_mode(s.mode) || !meta || !meta.uses_policy_table || s.table_id == null)
+			continue;
+		let r4 = run_capture(sprintf('ip -4 route show table %d 2>/dev/null', s.table_id)) || '';
+		let r6 = run_capture(sprintf('ip -6 route show table %d 2>/dev/null', s.table_id)) || '';
+		push(tables, {
+			service_id: s.id,
+			name: s.name || s.id,
+			table_id: s.table_id,
+			mark_hex: meta.mark_hex || '',
+			ipv4_routes: trim(r4),
+			ipv6_routes: trim(r6)
+		});
+	}
+
+	let sum_map = function(m) {
+		let pkts = 0, byts = 0;
+		for (let k in keys(m || {})) {
+			let v = m[k];
+			if (type(v) == 'object' && exists(v, 'packets')) {
+				pkts += (v.packets || 0);
+				byts += (v.bytes || 0);
+			} else if (type(v) == 'object') {
+				for (let sk in keys(v)) {
+					pkts += (v[sk].packets || 0);
+					byts += (v[sk].bytes || 0);
+				}
+			}
+		}
+		return { packets: pkts, bytes: byts };
+	};
+
+	let explicit_tot = sum_map(nft_tel.rule_counters);
+	let p2p_tot = nft_tel.p2p_counters || { packets: 0, bytes: 0 };
+	let ap_tot = sum_map(nft_tel.autopilot_counters);
+	let aff_tot = sum_map(nft_tel.affinity_counters);
+	let sticky_tot = sum_map(nft_tel.sticky_hits);
+	let pick_tot = sum_map(nft_tel.pool_picks);
+	let svc_tot = sum_map(nft_tel.svc_counters);
+	let sdns_tot = sum_map(nft_tel.split_dns_counters);
+
+	return {
+		ok: true,
+		updated: time(),
+		nft_active: !!nft_tel.available,
+		pipeline: [
+			{ stage: 'explicit', label: 'Tier 1 · Explicit Rules', packets: explicit_tot.packets, bytes: explicit_tot.bytes, sets: nft_tel.dom_set_total || 0 },
+			{ stage: 'p2p', label: 'Tier 2 · P2P / BT Agg', packets: p2p_tot.packets, bytes: p2p_tot.bytes, sets: nft_tel.p2p_ep_count || 0 },
+			{ stage: 'autopilot', label: 'Tier 3a · Auto-Pilot', packets: ap_tot.packets, bytes: ap_tot.bytes, sets: length(keys(nft_tel.autopilot_set_counts || {})) },
+			{ stage: 'affinity', label: 'Tier 3b · /24 Affinity', packets: aff_tot.packets, bytes: aff_tot.bytes, sets: length(keys(nft_tel.affinity_set_counts || {})) },
+			{ stage: 'sticky', label: 'Tier 4 · Session Persistence', packets: sticky_tot.packets, bytes: sticky_tot.bytes, sets: nft_tel.sticky_total || 0 },
+			{ stage: 'pool_pick', label: 'Tier 4 · New Flow Picks', packets: pick_tot.packets, bytes: pick_tot.bytes, sets: 0 },
+			{ stage: 'egress', label: 'Egress Mark -> ip rule', packets: svc_tot.packets, bytes: svc_tot.bytes, sets: length(tables) },
+			{ stage: 'split_dns', label: 'Output · Split DNS Pin', packets: sdns_tot.packets, bytes: sdns_tot.bytes, sets: 0 }
+		],
+		ip4_rules: trim(ip4_rules),
+		ip6_rules: trim(ip6_rules),
+		policy_tables: tables,
+		nft_ruleset: trim(nft_text)
+	};
 }

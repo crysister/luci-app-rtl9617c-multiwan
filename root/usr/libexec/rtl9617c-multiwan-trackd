@@ -11,9 +11,11 @@ import * as hw from 'rtl9617c.multiwan_hw';
 import * as track from 'rtl9617c.multiwan_track';
 import * as catalog_mod from 'rtl9617c.multiwan_catalog';
 import * as learn from 'rtl9617c.multiwan_learn';
+import * as autopilot from 'rtl9617c.multiwan_autopilot';
 
 const APPLY_BIN = '/usr/libexec/rtl9617c-multiwan-apply';
 const TRIGGER_PATH = topo.STATE_DIR + '/probe.trigger';
+const AP_RELOAD_PATH = topo.STATE_DIR + '/autopilot.reload';
 
 function ensure_dir(p) {
 	if (!access(p, 'r'))
@@ -145,6 +147,58 @@ function run_tcn_infer(stdin_txt, do_train) {
 	}
 }
 
+function run_multiwan_tcp_probe(dst_ip, port, wan_specs, timeout_ms) {
+	let out = {};
+	if (!dst_ip || !wan_specs || length(wan_specs) == 0)
+		return out;
+	let used_tcp = false;
+	if (access(learn.TCN_BIN, 'x')) {
+		let args = [
+			shell_quote(learn.TCN_BIN), 'probe-tcp',
+			'--ip', shell_quote(dst_ip),
+			'--port', '' + (port || 443),
+			'--timeout', '' + (timeout_ms || 900)
+		];
+		for (let ws in wan_specs) {
+			let tok = sprintf('%s:%s:%s:%s', ws.id, ws.dev || '', ws.src_ip || '', ws.mark_hex || '');
+			push(args, '--wan');
+			push(args, shell_quote(tok));
+		}
+		let p = popen(join(' ', args) + ' 2>/dev/null', 'r');
+		if (p) {
+			let raw = p.read('all');
+			p.close();
+			if (raw && trim(raw) != '') {
+				try {
+					let parsed = json(raw);
+					if (parsed && parsed.ok && type(parsed.results) == 'array') {
+						let any_ok = false;
+						for (let r in parsed.results) {
+							out[r.id] = { ok: !!r.ok, rtt_ms: r.rtt_ms != null ? r.rtt_ms : null, err: r.err || '' };
+							if (r.ok)
+								any_ok = true;
+						}
+						used_tcp = any_ok;
+					}
+				} catch (e) {}
+			}
+		}
+	}
+	/* Fallback to ICMP ping only when TCP handshake got refused/unreachable across all WANs */
+	if (!used_tcp) {
+		for (let ws in wan_specs) {
+			if (!ws.dev || ws.dev == '')
+				continue;
+			let pr = run_ping_probe(ws.dev, dst_ip, 1);
+			if (pr.ok && pr.latency_ms != null)
+				out[ws.id] = { ok: true, rtt_ms: pr.latency_ms, err: '' };
+			else if (!exists(out, ws.id))
+				out[ws.id] = { ok: false, rtt_ms: null, err: 'timeout' };
+		}
+	}
+	return out;
+}
+
 let one_shot = (ARGV[0] == '--once');
 let state_wans = {};
 let state_pools = {};
@@ -157,6 +211,9 @@ let last_probe_ts = 0;
 let last_tel_ts = 0;
 let last_learn_ts = 0;
 let learn_mem = learn.make_learn_memory();
+let ap_state = autopilot.load_autopilot_state() || autopilot.make_autopilot_state(time(), 72);
+let ap_dirty = false;
+let last_ap_flush_ts = time();
 let wan_tcn_seqs = {};
 let wan_base_rtts = {};
 let last_tcn_info = null;
@@ -502,6 +559,68 @@ while (true) {
 			snap.tcn_available = !!access(learn.TCN_BIN, 'x');
 			snap.tcn_factors = state_tcn_factors;
 			write_json_atomic(learn.LEARN_STATE_PATH, snap);
+
+			/* 3b. Stage 3b (v2.3): Auto-Pilot Trial & Auto-Classification (App/Domain TCP RTT) */
+			if (access(AP_RELOAD_PATH, 'r')) {
+				unlink(AP_RELOAD_PATH);
+				ap_state = autopilot.load_autopilot_state() || autopilot.make_autopilot_state(now, g.autopilot_trial_hours);
+				ap_dirty = false;
+			}
+			if (g.autopilot_enabled) {
+				ap_state.trial_hours = g.autopilot_trial_hours;
+				autopilot.ingest_dpi_candidates(ap_state, delta.events, dpi_flows, cached_catalog, cfg, learn_mem.shared_cdn_ips, now);
+				ap_dirty = true;
+
+				let wan_specs = [];
+				let online_wids = [];
+				for (let sid in keys(wan_tel)) {
+					if (wan_tel[sid].status != 'offline' && wan_tel[sid].up && wan_tel[sid].device != '') {
+						let meta = compiled.service_meta[sid] || {};
+						let nif = meta.iface ? netifd[meta.iface] : null;
+						push(online_wids, sid);
+						push(wan_specs, {
+							id: sid,
+							dev: wan_tel[sid].device,
+							src_ip: (nif && nif.ip4_addr) ? nif.ip4_addr : '',
+							mark_hex: meta.mark_hex || ''
+						});
+					}
+				}
+				if (length(online_wids) >= 2) {
+					let ap_targets = autopilot.pick_autopilot_probe_targets(ap_state, cfg, online_wids, now);
+					let ap_changed = false;
+					for (let t in ap_targets) {
+						let pres = run_multiwan_tcp_probe(t.sample_ip, t.sample_port, wan_specs, 900);
+						let rres = autopilot.record_autopilot_probe(ap_state, t.key, pres, cfg, now);
+						if (rres.changed) {
+							ap_changed = true;
+							if (rres.status == 'classified' && rres.recommended_wan != '') {
+								let cinfo = ap_state.candidates[t.key];
+								state_events = track.append_event(state_events, rres.recommended_wan, {
+									ts: now,
+									event: 'autopilot',
+									detail: sprintf('Auto-Pilot classified %s -> %s (saved %sms)',
+										(cinfo && cinfo.label) || t.key, rres.recommended_wan, '' + (rres.gain_ms || 0))
+								});
+							}
+						}
+					}
+					if (ap_changed) {
+						autopilot.save_autopilot_state(ap_state, topo.AUTOPILOT_PERSIST_PATH);
+						last_ap_flush_ts = now;
+						ap_dirty = false;
+						if ((g.autopilot_mode || 'auto') == 'auto')
+							need_reload_rules = true;
+					}
+				}
+				if (ap_dirty && (now - last_ap_flush_ts) >= autopilot.FLASH_FLUSH_INTERVAL) {
+					autopilot.save_autopilot_state(ap_state, topo.AUTOPILOT_PERSIST_PATH);
+					last_ap_flush_ts = now;
+					ap_dirty = false;
+				}
+			}
+			let ap_snap = autopilot.build_autopilot_snapshot(ap_state, cfg, compiled, state_wans, now);
+			write_json_atomic(topo.AUTOPILOT_RUNTIME_PATH, ap_snap);
 		}
 
 		let nft_tel = hw.read_nft_telemetry({ include_entries: false });
@@ -546,6 +665,8 @@ while (true) {
 				dom24_set_counts: nft_tel.dom24_set_counts || {},
 				affinity_set_counts: nft_tel.affinity_set_counts || {},
 				affinity_counters: nft_tel.affinity_counters || {},
+				autopilot_set_counts: nft_tel.autopilot_set_counts || {},
+				autopilot_counters: nft_tel.autopilot_counters || {},
 				isp_set_counts: nft_tel.isp_set_counts || {},
 				split_dns_counters: nft_tel.split_dns_counters || {},
 				proxy_out_counters: nft_tel.proxy_out_counters

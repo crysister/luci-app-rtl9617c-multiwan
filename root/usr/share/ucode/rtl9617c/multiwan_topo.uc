@@ -43,6 +43,11 @@ export const BACKUP_DIR            = '/etc/rtl9617c-multiwan';
 export const SNAPSHOT_PATH         = '/etc/rtl9617c-multiwan/snapshot.json';
 export const TRACKD_STATE_PATH     = '/var/run/rtl9617c-multiwan/state.json';
 export const TELEMETRY_PATH        = '/var/run/rtl9617c-multiwan/telemetry.json';
+export const AUTOPILOT_PERSIST_PATH = '/etc/rtl9617c-multiwan/autopilot.json';
+export const AUTOPILOT_RUNTIME_PATH = '/var/run/rtl9617c-multiwan/autopilot_runtime.json';
+export const VALID_UI_MODES        = ['scene', 'pro'];
+export const VALID_SCENE_PRESETS   = ['smart_agg', 'isp_direct', 'gaming_lowlat', 'active_standby', 'overflow_auto', 'custom'];
+export const VALID_AUTOPILOT_MODES = ['auto', 'suggest'];
 /* Standalone table inet rtl9617c_mwan MUST live outside /etc/nftables.d/ because fw4
  * includes /etc/nftables.d/*.nft inside `table inet fw4 { ... }`.
  */
@@ -560,7 +565,16 @@ export function load_config(u) {
 			learn_tcn_enabled: true,
 			learn_tcn_finetune: true,
 			learn_affinity_probe: false,
-			learn_ignore: []
+			learn_ignore: [],
+			ui_mode: 'scene',
+			scene_preset: 'smart_agg',
+			autopilot_enabled: false,
+			autopilot_mode: 'auto',
+			autopilot_trial_hours: 72,
+			autopilot_min_samples: 6,
+			autopilot_min_adv_ms: 15,
+			autopilot_probe_budget: 3,
+			autopilot_max_rules: 32
 		},
 		services: [],
 		port_binds: [],
@@ -598,6 +612,18 @@ export function load_config(u) {
 	cfg.global.learn_tcn_finetune = is_truthy(g.learn_tcn_finetune ?? '1');
 	cfg.global.learn_affinity_probe = is_truthy(g.learn_affinity_probe ?? '0');
 	cfg.global.learn_ignore = as_list(g.learn_ignore);
+	let uim = lc(trim('' + (g.ui_mode || 'scene')));
+	cfg.global.ui_mode = (index(VALID_UI_MODES, uim) >= 0) ? uim : 'scene';
+	let sp = lc(trim('' + (g.scene_preset || 'smart_agg')));
+	cfg.global.scene_preset = (index(VALID_SCENE_PRESETS, sp) >= 0) ? sp : 'smart_agg';
+	cfg.global.autopilot_enabled = is_truthy(g.autopilot_enabled ?? '0');
+	let apm = lc(trim('' + (g.autopilot_mode || 'auto')));
+	cfg.global.autopilot_mode = (index(VALID_AUTOPILOT_MODES, apm) >= 0) ? apm : 'auto';
+	cfg.global.autopilot_trial_hours = clamp_int(g.autopilot_trial_hours, 0, 720, 72);
+	cfg.global.autopilot_min_samples = clamp_int(g.autopilot_min_samples, 2, 50, 6);
+	cfg.global.autopilot_min_adv_ms = clamp_int(g.autopilot_min_adv_ms, 5, 200, 15);
+	cfg.global.autopilot_probe_budget = clamp_int(g.autopilot_probe_budget, 1, 10, 3);
+	cfg.global.autopilot_max_rules = clamp_int(g.autopilot_max_rules, 4, 64, 32);
 
 	u.foreach('rtl9617c_multiwan', 'service', function(s) {
 		let stype = s.type || 'internet';

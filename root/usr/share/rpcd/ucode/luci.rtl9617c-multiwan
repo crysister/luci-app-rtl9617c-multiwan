@@ -10,6 +10,7 @@ import * as nft from 'rtl9617c.multiwan_nft';
 import * as hw from 'rtl9617c.multiwan_hw';
 import * as catalog_mod from 'rtl9617c.multiwan_catalog';
 import * as learn from 'rtl9617c.multiwan_learn';
+import * as autopilot from 'rtl9617c.multiwan_autopilot';
 
 const APPLY_BIN = '/usr/libexec/rtl9617c-multiwan-apply';
 
@@ -312,6 +313,85 @@ function set_opt(u, sec, key, val) {
 		u.set('rtl9617c_multiwan', sec, key, '' + val);
 }
 
+function write_rule_to_uci(u, r) {
+	u.set('rtl9617c_multiwan', r.id, 'rule');
+	u.set('rtl9617c_multiwan', r.id, 'enabled', r.enabled !== false ? '1' : '0');
+	u.set('rtl9617c_multiwan', r.id, 'name', trim('' + (r.name || r.id)));
+	u.set('rtl9617c_multiwan', r.id, 'family', r.family || 'both');
+	set_opt(u, r.id, 'in_port', r.in_port || '');
+	set_opt(u, r.id, 'src_ip', r.src_ip || '');
+	set_opt(u, r.id, 'src_mac', r.src_mac || '');
+	u.set('rtl9617c_multiwan', r.id, 'proto', r.proto || 'any');
+	set_opt(u, r.id, 'dst_port', r.dst_port || '');
+	set_opt(u, r.id, 'dst_ip', r.dst_ip || '');
+	set_opt(u, r.id, 'dst_ipset', r.dst_ipset || '');
+	set_opt(u, r.id, 'match_isp', r.match_isp || '');
+	for (let lk in ['match_app_cat', 'match_apps', 'match_domains']) {
+		let arr = topo.as_list(r[lk]);
+		if (length(arr) > 0)
+			u.set('rtl9617c_multiwan', r.id, lk, arr);
+		else
+			u.delete('rtl9617c_multiwan', r.id, lk);
+	}
+	u.set('rtl9617c_multiwan', r.id, 'split_dns', r.split_dns !== false ? '1' : '0');
+	u.set('rtl9617c_multiwan', r.id, 'dom_timeout', '' + (r.dom_timeout || 1800));
+	u.set('rtl9617c_multiwan', r.id, 'match_p2p', r.match_p2p ? '1' : '0');
+	u.set('rtl9617c_multiwan', r.id, 'target', r.target || '');
+	u.set('rtl9617c_multiwan', r.id, 'sticky', r.sticky !== false ? '1' : '0');
+	u.set('rtl9617c_multiwan', r.id, 'on_offline', r.on_offline || 'fallback');
+}
+
+function write_pool_to_uci(u, p) {
+	u.set('rtl9617c_multiwan', p.id, 'pool');
+	u.set('rtl9617c_multiwan', p.id, 'enabled', p.enabled !== false ? '1' : '0');
+	u.set('rtl9617c_multiwan', p.id, 'name', trim('' + (p.name || p.id)));
+	u.set('rtl9617c_multiwan', p.id, 'policy', p.policy || 'src_dst_sticky');
+	u.set('rtl9617c_multiwan', p.id, 'fallback', p.fallback || 'default');
+	u.set('rtl9617c_multiwan', p.id, 'sticky_timeout', '' + (p.sticky_timeout || 600));
+	u.set('rtl9617c_multiwan', p.id, 'overflow_pct', '' + (p.overflow_pct || 80));
+	u.set('rtl9617c_multiwan', p.id, 'overflow_dir', p.overflow_dir || 'any');
+	u.set('rtl9617c_multiwan', p.id, 'latency_hysteresis_ms', '' + (p.latency_hysteresis_ms || 5));
+	u.set('rtl9617c_multiwan', p.id, 'member', topo.as_list(p.members));
+}
+
+function notify_ap_reload() {
+	if (!access(topo.STATE_DIR, 'r'))
+		mkdir(topo.STATE_DIR, 0755);
+	writefile(topo.STATE_DIR + '/autopilot.reload', sprintf('%d\n', time()));
+}
+
+function run_ap_tcp_probe_once(dst_ip, port, wan_specs) {
+	let out = {};
+	if (!dst_ip || !wan_specs || length(wan_specs) == 0 || !access(learn.TCN_BIN, 'x'))
+		return out;
+	let quoted = [
+		"'" + learn.TCN_BIN + "'", 'probe-tcp',
+		'--ip', "'" + replace('' + dst_ip, "'", "'\\''") + "'",
+		'--port', '' + (port || 443),
+		'--timeout', '900'
+	];
+	for (let ws in wan_specs) {
+		let tok = sprintf('%s:%s:%s:%s', ws.id, ws.dev || '', ws.src_ip || '', ws.mark_hex || '');
+		push(quoted, '--wan');
+		push(quoted, "'" + replace(tok, "'", "'\\''") + "'");
+	}
+	let p = popen(join(' ', quoted) + ' 2>/dev/null', 'r');
+	if (!p)
+		return out;
+	let raw = p.read('all');
+	p.close();
+	if (raw && trim(raw) != '') {
+		try {
+			let parsed = json(raw);
+			if (parsed && parsed.ok && type(parsed.results) == 'array') {
+				for (let r in parsed.results)
+					out[r.id] = { ok: !!r.ok, rtt_ms: r.rtt_ms != null ? r.rtt_ms : null, err: r.err || '' };
+			}
+		} catch (e) {}
+	}
+	return out;
+}
+
 return {
 	'luci.rtl9617c-multiwan': {
 		status: {
@@ -424,8 +504,12 @@ return {
 					'telemetry_interval', 'proxy_compat', 'proxy_outbound_mark', 'proxy_outbound_target',
 					'p2p_accel_enabled', 'p2p_accel_pool',
 					'learn_enabled', 'learn_dpi_backfill', 'learn_slash24_promote',
-					'learn_elephant_p2p', 'learn_tcn_enabled', 'learn_tcn_finetune', 'learn_affinity_probe'
+					'learn_elephant_p2p', 'learn_tcn_enabled', 'learn_tcn_finetune', 'learn_affinity_probe',
+					'ui_mode', 'scene_preset',
+					'autopilot_enabled', 'autopilot_mode', 'autopilot_trial_hours',
+					'autopilot_min_samples', 'autopilot_min_adv_ms', 'autopilot_probe_budget', 'autopilot_max_rules'
 				];
+				let ap_toggled = exists(g, 'autopilot_enabled') || exists(g, 'autopilot_mode');
 				for (let k in keys_allow) {
 					if (exists(g, k))
 						set_opt(u, 'global', k, g[k]);
@@ -443,6 +527,12 @@ return {
 						u.delete('rtl9617c_multiwan', 'global', 'learn_ignore');
 				}
 				u.commit('rtl9617c_multiwan');
+				if (ap_toggled) {
+					notify_ap_reload();
+					let cfg_after = topo.load_config(u);
+					if (cfg_after.global.enabled)
+						run_json([APPLY_BIN, 'reload_rules']);
+				}
 				return { ok: true };
 			}
 		},
@@ -968,6 +1058,290 @@ return {
 				writefile(topo.STATE_DIR + '/probe.trigger', sprintf('%d\n', time()));
 				system(['/usr/bin/killall', '-USR1', 'rtl9617c-multiwan-trackd']);
 				return { ok: true };
+			}
+		},
+
+		autopilot_status: {
+			call: function() {
+				let u = cursor();
+				let cfg = topo.load_config(u);
+				let trk = hw.read_trackd_state();
+				let compiled = topo.compile_topology(cfg, {
+					present_ports: topo.present_lan_ports(),
+					iptv_v2: topo.inspect_iptv_v2(u),
+					qos_v2: topo.inspect_qos_v2(u)
+				});
+				let rt = null;
+				if (access(topo.AUTOPILOT_RUNTIME_PATH, 'r')) {
+					try { rt = json(readfile(topo.AUTOPILOT_RUNTIME_PATH)); } catch (e) {}
+				}
+				let ap = autopilot.load_autopilot_state();
+				if (rt && rt.ok && (time() - (rt.updated_at || 0)) <= 20 && cfg.global.autopilot_enabled)
+					return rt;
+				/* Always return persisted scoreboard even when Auto-Pilot is OFF (exportable & inspectable). */
+				if (!ap) {
+					ap = autopilot.make_autopilot_state(time(), cfg.global.autopilot_trial_hours);
+					let app_cat = catalog_mod.load_app_catalog();
+					let raw_flows = access(learn.DPI_FLOWS_PROC, 'r') ? readfile(learn.DPI_FLOWS_PROC) : null;
+					let raw_audit = access(learn.DPI_AUDIT_LOG, 'r') ? readfile(learn.DPI_AUDIT_LOG) : null;
+					let flows = learn.parse_dpi_flows(raw_flows, 256);
+					let delta = learn.parse_audit_log_delta(raw_audit, 0, 120);
+					autopilot.ingest_dpi_candidates(ap, delta.events, flows, app_cat, cfg, {}, time());
+				}
+				return autopilot.build_autopilot_snapshot(ap, cfg, compiled, trk.wans || {}, time());
+			}
+		},
+
+		autopilot_probe_now: {
+			args: { key: '' },
+			call: function(req) {
+				let u = cursor();
+				let cfg = topo.load_config(u);
+				let compiled = topo.compile_topology(cfg, {
+					present_ports: topo.present_lan_ports(),
+					iptv_v2: topo.inspect_iptv_v2(u),
+					qos_v2: topo.inspect_qos_v2(u)
+				});
+				let trk = hw.read_trackd_state();
+				let netifd = hw.read_netifd_interfaces();
+				let now = time();
+				let ap = autopilot.load_autopilot_state() || autopilot.make_autopilot_state(now, cfg.global.autopilot_trial_hours);
+				let app_cat = catalog_mod.load_app_catalog();
+				let raw_flows = access(learn.DPI_FLOWS_PROC, 'r') ? readfile(learn.DPI_FLOWS_PROC) : null;
+				let raw_audit = access(learn.DPI_AUDIT_LOG, 'r') ? readfile(learn.DPI_AUDIT_LOG) : null;
+				autopilot.ingest_dpi_candidates(ap, learn.parse_audit_log_delta(raw_audit, 0, 120).events,
+					learn.parse_dpi_flows(raw_flows, 256), app_cat, cfg, {}, now);
+
+				let wan_specs = [];
+				let online_wids = [];
+				for (let s in (compiled.services || [])) {
+					if (!s.enabled || !topo.is_route_mode(s.mode) || s.defaultroute === false)
+						continue;
+					let meta = compiled.service_meta[s.id] || {};
+					let nif = meta.iface ? netifd[meta.iface] : null;
+					if (!nif || !nif.up)
+						continue;
+					let dev = nif.l3_device || nif.device || meta.l3_device || meta.device || '';
+					if (dev == '')
+						continue;
+					push(online_wids, s.id);
+					push(wan_specs, { id: s.id, dev: dev, src_ip: nif.ip4_addr || '', mark_hex: meta.mark_hex || '' });
+				}
+				if (length(online_wids) < 2)
+					return { ok: false, error: 'At least 2 online routed WANs are required for multi-WAN trial probing' };
+
+				let req_key = trim('' + (req.args.key ?? ''));
+				let targets = [];
+				if (req_key != '' && exists(ap.candidates, req_key)) {
+					let c = ap.candidates[req_key];
+					push(targets, { key: req_key, sample_ip: c.sample_ip, sample_port: c.sample_port || 443 });
+				} else {
+					ap.probe_budget = [];
+					targets = slice(autopilot.pick_autopilot_probe_targets(ap, cfg, online_wids, now), 0, 2);
+				}
+
+				let probed = 0;
+				let changed = false;
+				for (let t in targets) {
+					if (!t.sample_ip)
+						continue;
+					let pres = run_ap_tcp_probe_once(t.sample_ip, t.sample_port, wan_specs);
+					let rres = autopilot.record_autopilot_probe(ap, t.key, pres, cfg, now);
+					probed++;
+					if (rres.changed)
+						changed = true;
+				}
+				autopilot.save_autopilot_state(ap, topo.AUTOPILOT_PERSIST_PATH);
+				notify_ap_reload();
+				if (changed && cfg.global.enabled && cfg.global.autopilot_enabled && (cfg.global.autopilot_mode || 'auto') == 'auto')
+					run_json([APPLY_BIN, 'reload_rules']);
+				let snap = autopilot.build_autopilot_snapshot(ap, cfg, compiled, trk.wans || {}, now);
+				snap.probed = probed;
+				return snap;
+			}
+		},
+
+		promote_autopilot: {
+			args: { key: 'all' },
+			call: function(req) {
+				let u = cursor();
+				let cfg = topo.load_config(u);
+				let ap = autopilot.load_autopilot_state();
+				if (!ap || !ap.candidates)
+					return { ok: false, error: 'No Auto-Pilot trial data available yet' };
+
+				let want = trim('' + (req.args.key || 'all'));
+				let used_ids = {};
+				for (let er in (cfg.rules || []))
+					used_ids[er.id] = true;
+
+				let created = [];
+				u.load('rtl9617c_multiwan');
+				for (let k in keys(ap.candidates)) {
+					if (want != 'all' && k != want)
+						continue;
+					let c = ap.candidates[k];
+					if (!c || (c.status != 'classified' && c.status != 'suggested' && want == 'all'))
+						continue;
+					let r = autopilot.candidate_to_rule(c, used_ids);
+					if (!r)
+						continue;
+					write_rule_to_uci(u, r);
+					c.status = 'pinned_override';
+					c.override_rule = r.id;
+					push(created, r.id);
+				}
+				if (length(created) == 0)
+					return { ok: false, error: 'No classified or suggested entries to promote' };
+
+				u.commit('rtl9617c_multiwan');
+				autopilot.save_autopilot_state(ap, topo.AUTOPILOT_PERSIST_PATH);
+				notify_ap_reload();
+				if (cfg.global.enabled)
+					run_json([APPLY_BIN, 'reload_rules']);
+				return { ok: true, created: created, count: length(created) };
+			}
+		},
+
+		reset_autopilot: {
+			call: function() {
+				let res = run_json([APPLY_BIN, 'reset_autopilot']);
+				let u = cursor();
+				let cfg = topo.load_config(u);
+				if (cfg.global.enabled)
+					run_json([APPLY_BIN, 'reload_rules']);
+				return res;
+			}
+		},
+
+		apply_scene_preset: {
+			args: {
+				preset: 'smart_agg',
+				primary_wan: '',
+				weights: {},
+				isp_map: {},
+				overflow_pct: 80,
+				p2p_accel: true,
+				recover_failback: true,
+				auto_apply: true
+			},
+			call: function(req) {
+				let u = cursor();
+				let cfg = topo.load_config(u);
+				let plan = autopilot.build_scene_preset_plan(req.args || {}, cfg);
+				if (!plan.ok)
+					return plan;
+
+				u.load('rtl9617c_multiwan');
+				if (!u.get('rtl9617c_multiwan', 'global'))
+					u.set('rtl9617c_multiwan', 'global', 'global');
+				for (let k in keys(plan.global_patch))
+					set_opt(u, 'global', k, plan.global_patch[k]);
+
+				for (let p in plan.pools)
+					write_pool_to_uci(u, p);
+
+				let del_scene = [];
+				u.foreach('rtl9617c_multiwan', 'rule', function(s) {
+					if (substr(s['.name'] || '', 0, length(plan.replace_rule_prefix)) == plan.replace_rule_prefix)
+						push(del_scene, s['.name']);
+				});
+				for (let sid in del_scene)
+					u.delete('rtl9617c_multiwan', sid);
+				for (let r in plan.scene_rules)
+					write_rule_to_uci(u, r);
+
+				u.commit('rtl9617c_multiwan');
+
+				let applied = null;
+				if (req.args.auto_apply !== false && cfg.global.enabled)
+					applied = run_json([APPLY_BIN, 'reload_rules']);
+
+				return {
+					ok: true,
+					preset: plan.preset,
+					pools_count: length(plan.pools),
+					scene_rules_count: length(plan.scene_rules),
+					applied: applied
+				};
+			}
+		},
+
+		export_config: {
+			args: { scope: 'autopilot', format: 'json' },
+			call: function(req) {
+				let u = cursor();
+				let cfg = topo.load_config(u);
+				let ap = autopilot.load_autopilot_state();
+				return autopilot.export_config_payload(cfg, ap, {
+					scope: req.args.scope || 'autopilot',
+					format: req.args.format || 'json'
+				});
+			}
+		},
+
+		import_config: {
+			args: { content: '', mode: 'merge_rules', auto_apply: false },
+			call: function(req) {
+				let u = cursor();
+				let cfg = topo.load_config(u);
+				let mode = (req.args.mode == 'replace_policy') ? 'replace_policy' : 'merge_rules';
+				let parsed = autopilot.validate_import_json(req.args.content || '', mode, cfg);
+				if (!parsed.ok)
+					return parsed;
+
+				u.load('rtl9617c_multiwan');
+				if (mode == 'replace_policy') {
+					let del_p = [], del_r = [], del_is = [];
+					u.foreach('rtl9617c_multiwan', 'pool', s => push(del_p, s['.name']));
+					u.foreach('rtl9617c_multiwan', 'rule', s => push(del_r, s['.name']));
+					u.foreach('rtl9617c_multiwan', 'ipset', s => push(del_is, s['.name']));
+					for (let id in del_p) u.delete('rtl9617c_multiwan', id);
+					for (let id in del_r) u.delete('rtl9617c_multiwan', id);
+					for (let id in del_is) u.delete('rtl9617c_multiwan', id);
+					for (let p in parsed.pools)
+						write_pool_to_uci(u, p);
+					for (let is in parsed.ipsets) {
+						u.set('rtl9617c_multiwan', is.id, 'ipset');
+						u.set('rtl9617c_multiwan', is.id, 'enabled', is.enabled !== false ? '1' : '0');
+						u.set('rtl9617c_multiwan', is.id, 'name', is.name || is.id);
+						u.set('rtl9617c_multiwan', is.id, 'family', is.family || 'ipv4');
+						if (length(is.entries) > 0)
+							u.set('rtl9617c_multiwan', is.id, 'entry', is.entries);
+					}
+					if (parsed.default_pool != '')
+						set_opt(u, 'global', 'default_pool', parsed.default_pool);
+				}
+				for (let r in parsed.rules)
+					write_rule_to_uci(u, r);
+				u.commit('rtl9617c_multiwan');
+
+				let applied = null;
+				if (req.args.auto_apply && cfg.global.enabled)
+					applied = run_json([APPLY_BIN, 'reload_rules']);
+
+				return {
+					ok: true,
+					mode: mode,
+					imported_pools: length(parsed.pools),
+					imported_rules: length(parsed.rules),
+					imported_ipsets: length(parsed.ipsets),
+					warnings: parsed.warnings,
+					applied: applied
+				};
+			}
+		},
+
+		pro_inspect: {
+			call: function() {
+				let u = cursor();
+				let cfg = topo.load_config(u);
+				let compiled = topo.compile_topology(cfg, {
+					present_ports: topo.present_lan_ports(),
+					iptv_v2: topo.inspect_iptv_v2(u),
+					qos_v2: topo.inspect_qos_v2(u)
+				});
+				return hw.read_pro_kernel_inspect(compiled);
 			}
 		}
 	}

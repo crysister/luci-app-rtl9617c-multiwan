@@ -52,6 +52,17 @@ return view.extend({
 			'placeholder': 'example.com\n1.2.3.4\n120.55.10.0/24'
 		}, (g.learn_ignore || []).join('\n'));
 
+		var fApEn = E('input', { 'type': 'checkbox', 'checked': g.autopilot_enabled ? 'checked' : null });
+		var fApMode = E('select', {}, [
+			E('option', { 'value': 'auto', 'selected': (g.autopilot_mode || 'auto') !== 'suggest' ? 'selected' : null }, _('Auto-Classify & Steer Winners (Recommended)')),
+			E('option', { 'value': 'suggest', 'selected': g.autopilot_mode === 'suggest' ? 'selected' : null }, _('Trial & Recommend Only (Manual Promote / Export)'))
+		]);
+		var fApHours = E('input', { 'type': 'number', 'min': '0', 'max': '720', 'value': String(g.autopilot_trial_hours != null ? g.autopilot_trial_hours : 72) });
+		var fApSamples = E('input', { 'type': 'number', 'min': '2', 'max': '50', 'value': String(g.autopilot_min_samples || 6) });
+		var fApAdv = E('input', { 'type': 'number', 'min': '5', 'max': '200', 'value': String(g.autopilot_min_adv_ms || 15) });
+		var fApBudget = E('input', { 'type': 'number', 'min': '1', 'max': '10', 'value': String(g.autopilot_probe_budget || 3) });
+		var fApMax = E('input', { 'type': 'number', 'min': '4', 'max': '64', 'value': String(g.autopilot_max_rules || 32) });
+
 		var saveBtn = E('button', {
 			'class': 'btn cbi-button cbi-button-positive',
 			'click': function() {
@@ -78,7 +89,14 @@ return view.extend({
 					learn_tcn_enabled: fLearnTcn.checked ? '1' : '0',
 					learn_tcn_finetune: fLearnFt.checked ? '1' : '0',
 					learn_affinity_probe: fLearnAff.checked ? '1' : '0',
-					learn_ignore: igs
+					learn_ignore: igs,
+					autopilot_enabled: fApEn.checked ? '1' : '0',
+					autopilot_mode: fApMode.value,
+					autopilot_trial_hours: fApHours.value.trim() || '72',
+					autopilot_min_samples: fApSamples.value.trim() || '6',
+					autopilot_min_adv_ms: fApAdv.value.trim() || '15',
+					autopilot_probe_budget: fApBudget.value.trim() || '3',
+					autopilot_max_rules: fApMax.value.trim() || '32'
 				}).then(function() {
 					ui.addNotification(null, E('p', _('Global settings saved.')), 'info');
 					reload();
@@ -150,6 +168,55 @@ return view.extend({
 			])
 		]);
 
+		var autopilotCard = E('div', { 'class': 'mw-card' }, [
+			E('div', { 'class': 'mw-card-head' }, [
+				E('h3', { 'class': 'mw-card-title' }, _('Auto-Pilot Smart Trial & Auto-Classification Tuning')),
+				E('div', { 'class': 'mw-actions' }, [
+					E('button', {
+						'class': 'btn cbi-button cbi-button-positive',
+						'click': function() {
+							mw.callSaveGlobal({
+								autopilot_enabled: fApEn.checked ? '1' : '0',
+								autopilot_mode: fApMode.value,
+								autopilot_trial_hours: fApHours.value.trim() || '72',
+								autopilot_min_samples: fApSamples.value.trim() || '6',
+								autopilot_min_adv_ms: fApAdv.value.trim() || '15',
+								autopilot_probe_budget: fApBudget.value.trim() || '3',
+								autopilot_max_rules: fApMax.value.trim() || '32'
+							}).then(function() {
+								ui.addNotification(null, E('p', _('Auto-Pilot settings saved.')), 'info');
+								reload();
+							});
+						}
+					}, _('Save Auto-Pilot')),
+					E('button', { 'class': 'btn cbi-button', 'click': function() { mw.openExportModal('autopilot', 'json'); } }, _('Export Auto-Pilot Rules')),
+					E('button', { 'class': 'btn cbi-button', 'click': function() { mw.openImportModal(reload); } }, _('Import Fine-Tuned JSON')),
+					E('button', {
+						'class': 'btn cbi-button cbi-button-negative',
+						'click': function() {
+							mw.callResetAutopilot().then(function() {
+								ui.addNotification(null, E('p', _('Reset Auto-Pilot trial history.')), 'info');
+								reload();
+							});
+						}
+					}, _('Reset Trial'))
+				])
+			]),
+			E('p', { 'class': 'mw-subtitle', 'style': 'margin-bottom:12px' },
+				_('Configure multi-WAN TCP handshake trial parameters, minimum samples, latency advantage threshold, and max managed rules. Turning off Auto-Pilot stops live Tier-3a steering immediately while preserving /etc/rtl9617c-multiwan/autopilot.json for export and manual fine-tuning.')),
+			E('div', { 'style': 'margin-bottom:10px' }, [
+				E('label', { 'class': 'mw-check' }, [ fApEn, _('Enable Auto-Pilot Smart Trial & Auto-Classification') ])
+			]),
+			E('div', { 'class': 'mw-form-grid' }, [
+				E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Classification Action Mode')), fApMode ]),
+				E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Trial Window Hours (0 = Continuous)')), fApHours ]),
+				E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Min Samples Per WAN')), fApSamples ]),
+				E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Min Latency Advantage (ms)')), fApAdv ]),
+				E('div', { 'class': 'mw-field' }, [ E('label', {}, _('TCP Probe Budget (targets/min)')), fApBudget ]),
+				E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Max Auto-Classified Items')), fApMax ])
+			])
+		]);
+
 		var rollbackCard = E('div', { 'class': 'mw-card' }, [
 			E('div', { 'class': 'mw-card-head' }, [
 				E('h3', { 'class': 'mw-card-title' }, _('Snapshot Backup & Safe Rollback')),
@@ -195,10 +262,14 @@ return view.extend({
 						_('Tune active failover thresholds, hardware flow eviction, and snapshot recovery.'))
 				]),
 				E('div', { 'class': 'mw-actions' }, [
+					mw.buildModeToggle(mw.getUiMode(st), function() { reload(); }),
+					E('button', { 'class': 'btn cbi-button', 'click': function() { mw.openExportModal('full', 'json'); } }, _('Export Config')),
+					E('button', { 'class': 'btn cbi-button', 'click': function() { mw.openImportModal(reload); } }, _('Import')),
 					E('button', { 'class': 'btn cbi-button cbi-button-action', 'click': function() { mw.runApply(reload); } }, _('Apply Now'))
 				])
 			]),
 			settingsCard,
+			autopilotCard,
 			learnCard,
 			rollbackCard
 		]);

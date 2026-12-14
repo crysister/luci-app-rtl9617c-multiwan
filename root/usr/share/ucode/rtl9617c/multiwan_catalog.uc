@@ -628,7 +628,7 @@ export function resolve_wan_split_dns(compiled, netifd, health_map) {
  *   2. Per-WAN Split DNS `server=/d1/d2/.../<wan_dns_ip>` for single-WAN rules with split_dns=true
  *      when that target WAN is online, plus returns exact `output_pins` for nft `chain output`.
  */
-export function render_dnsmasq_nftset_conf(compiled, raw_cfg, catalog, split_dns_info, health_map) {
+export function render_dnsmasq_nftset_conf(compiled, raw_cfg, catalog, split_dns_info, health_map, autopilot_vrules) {
 	let g = (raw_cfg && raw_cfg.global) ? raw_cfg.global : {};
 	let res = {
 		conf: '',
@@ -716,6 +716,61 @@ export function render_dnsmasq_nftset_conf(compiled, raw_cfg, catalog, split_dns
 						used_pin_ips[dinfo.ip] = tgt;
 						push(res.output_pins, { ip: dinfo.ip, service_id: tgt });
 					}
+				}
+			}
+		}
+	}
+
+	/* Stage 3b (v2.3): Auto-Pilot classified per-WAN virtual buckets (@mwan_ap_<svc>_v4/v6 + Split DNS).
+	 * Strictly subordinate to explicit rules above: never steals a domain already claimed by an explicit rule.
+	 */
+	for (let vr in (autopilot_vrules || [])) {
+		let tgt = trim('' + (vr?.svc_id ?? ''));
+		if (tgt == '' || !exists(svc_by_id, tgt))
+			continue;
+		let tsvc = svc_by_id[tgt];
+		let online = is_svc_online(tgt, health_map);
+		if (!tsvc.enabled || !topo.is_route_mode(tsvc.mode) || tsvc.defaultroute === false || !online)
+			continue;
+		let vr_doms = prune_redundant_domains(vr.domains || []);
+		if (length(vr_doms) == 0)
+			continue;
+		let ap_targets = [
+			sprintf('4#inet#rtl9617c_mwan#mwan_ap_%s_v4', tgt),
+			sprintf('6#inet#rtl9617c_mwan#mwan_ap_%s_v6', tgt)
+		];
+		for (let d in vr_doms) {
+			if (!exists(dom_to_sets, d))
+				dom_to_sets[d] = [];
+			for (let t in ap_targets) {
+				if (index(dom_to_sets[d], t) < 0)
+					push(dom_to_sets[d], t);
+			}
+		}
+		let dinfo = sby[tgt];
+		if (dinfo && dinfo.ip && dinfo.ip != '') {
+			let claimed_here = 0;
+			if (!exists(server_by_ip, dinfo.ip))
+				server_by_ip[dinfo.ip] = [];
+			for (let d in vr_doms) {
+				if (!exists(server_dom_claimed, d)) {
+					server_dom_claimed[d] = tgt;
+					push(server_by_ip[dinfo.ip], d);
+					claimed_here++;
+				}
+			}
+			if (claimed_here > 0) {
+				push(res.split_dns_rules, {
+					rule_id: 'autopilot:' + tgt,
+					service_id: tgt,
+					dns_ip: dinfo.ip,
+					source: dinfo.source,
+					domains_count: claimed_here,
+					shared_conflict: !!dinfo.shared_conflict
+				});
+				if (!dinfo.shared_conflict && !exists(used_pin_ips, dinfo.ip)) {
+					used_pin_ips[dinfo.ip] = tgt;
+					push(res.output_pins, { ip: dinfo.ip, service_id: tgt });
 				}
 			}
 		}

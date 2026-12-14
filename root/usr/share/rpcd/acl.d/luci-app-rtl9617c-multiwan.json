@@ -11,7 +11,10 @@
 					"simulate_route",
 					"list_app_catalog",
 					"isp_status",
-					"learn_status"
+					"learn_status",
+					"autopilot_status",
+					"export_config",
+					"pro_inspect"
 				]
 			},
 			"uci": [
@@ -45,7 +48,12 @@
 					"unignore_learned",
 					"clear_learned",
 					"reset_tcn",
-					"probe_now"
+					"probe_now",
+					"autopilot_probe_now",
+					"promote_autopilot",
+					"reset_autopilot",
+					"apply_scene_preset",
+					"import_config"
 				]
 			},
 			"uci": [

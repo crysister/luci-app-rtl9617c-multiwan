@@ -4,16 +4,23 @@
  * with pretrained 362-param (1.4 KB) base weights, idle-time L2-anchored SGD
  * fine-tuning, and 3-layer CBF safety shield for RTL9617C Multi-WAN v2.2.
  */
-#define _POSIX_C_SOURCE 200809L
+#define _GNU_SOURCE
 
+#include <arpa/inet.h>
 #include <ctype.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <math.h>
+#include <net/if.h>
+#include <netinet/in.h>
+#include <poll.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <time.h>
+#include <unistd.h>
 
 #define TCN_SEQ_LEN      16
 #define TCN_IN_CH        5
@@ -427,6 +434,189 @@ static MwanTcnPred tcn_predict_wan(MwanTcnState *st, const float x[TCN_SEQ_LEN][
 	return out;
 }
 
+#define PROBE_MAX_WANS 16
+
+typedef struct {
+	char id[32];
+	char dev[IFNAMSIZ];
+	char src_ip[64];
+	uint32_t mark;
+} MwanTcpProbeWan;
+
+typedef struct {
+	char id[32];
+	int ok;
+	double rtt_ms;
+	char err[32];
+} MwanTcpProbeRes;
+
+static double mono_ms_now(void) {
+	struct timespec ts;
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
+}
+
+static void close_rst(int fd) {
+	if (fd < 0)
+		return;
+	struct linger lg;
+	lg.l_onoff = 1;
+	lg.l_linger = 0;
+	(void)setsockopt(fd, SOL_SOCKET, SO_LINGER, &lg, sizeof(lg));
+	close(fd);
+}
+
+/*
+ * Concurrent non-blocking multi-WAN TCP handshake RTT prober.
+ * Measures real SYN -> SYN-ACK latency across up to PROBE_MAX_WANS interfaces in
+ * parallel via SO_BINDTODEVICE / SO_MARK / source IP bind + poll().
+ */
+static int mwan_probe_tcp_multi(const char *dst_ip, int port, int timeout_ms,
+                                const MwanTcpProbeWan *wans, int n_wans,
+                                MwanTcpProbeRes *out) {
+	struct in_addr dst_addr;
+	if (!dst_ip || inet_pton(AF_INET, dst_ip, &dst_addr) != 1 || port < 1 || port > 65535)
+		return -1;
+	if (n_wans < 1)
+		return 0;
+	if (n_wans > PROBE_MAX_WANS)
+		n_wans = PROBE_MAX_WANS;
+	if (timeout_ms < 50)
+		timeout_ms = 50;
+	if (timeout_ms > 5000)
+		timeout_ms = 5000;
+
+	int fds[PROBE_MAX_WANS];
+	double t0[PROBE_MAX_WANS];
+	int active = 0;
+
+	struct sockaddr_in dsa;
+	memset(&dsa, 0, sizeof(dsa));
+	dsa.sin_family = AF_INET;
+	dsa.sin_port = htons((uint16_t)port);
+	dsa.sin_addr = dst_addr;
+
+	for (int i = 0; i < n_wans; i++) {
+		fds[i] = -1;
+		t0[i] = 0.0;
+		memset(&out[i], 0, sizeof(out[i]));
+		snprintf(out[i].id, sizeof(out[i].id), "%.*s", (int)(sizeof(out[i].id) - 1), wans[i].id);
+		out[i].ok = 0;
+		out[i].rtt_ms = -1.0;
+
+		int fd = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+		if (fd < 0) {
+			snprintf(out[i].err, sizeof(out[i].err), "socket");
+			continue;
+		}
+		if (wans[i].dev[0] != '\0') {
+			if (setsockopt(fd, SOL_SOCKET, SO_BINDTODEVICE, wans[i].dev,
+			               (socklen_t)(strlen(wans[i].dev) + 1)) != 0) {
+				snprintf(out[i].err, sizeof(out[i].err), "binddev");
+				close(fd);
+				continue;
+			}
+		}
+		if (wans[i].mark != 0U) {
+			uint32_t mk = wans[i].mark;
+			if (setsockopt(fd, SOL_SOCKET, SO_MARK, &mk, sizeof(mk)) != 0) {
+				snprintf(out[i].err, sizeof(out[i].err), "mark");
+				close(fd);
+				continue;
+			}
+		}
+		if (wans[i].src_ip[0] != '\0') {
+			struct sockaddr_in ssa;
+			memset(&ssa, 0, sizeof(ssa));
+			ssa.sin_family = AF_INET;
+			ssa.sin_port = 0;
+			if (inet_pton(AF_INET, wans[i].src_ip, &ssa.sin_addr) == 1) {
+				if (bind(fd, (struct sockaddr *)&ssa, sizeof(ssa)) != 0) {
+					snprintf(out[i].err, sizeof(out[i].err), "bindip");
+					close(fd);
+					continue;
+				}
+			}
+		}
+
+		t0[i] = mono_ms_now();
+		int rc = connect(fd, (struct sockaddr *)&dsa, sizeof(dsa));
+		if (rc == 0) {
+			out[i].ok = 1;
+			out[i].rtt_ms = mono_ms_now() - t0[i];
+			if (out[i].rtt_ms < 0.05)
+				out[i].rtt_ms = 0.1;
+			close_rst(fd);
+		} else if (errno == EINPROGRESS) {
+			fds[i] = fd;
+			active++;
+		} else {
+			snprintf(out[i].err, sizeof(out[i].err), "%s",
+			         errno == ECONNREFUSED ? "refused" : "connect");
+			close(fd);
+		}
+	}
+
+	double deadline = mono_ms_now() + (double)timeout_ms;
+	while (active > 0) {
+		double rem = deadline - mono_ms_now();
+		if (rem <= 0.0)
+			break;
+
+		struct pollfd pfds[PROBE_MAX_WANS];
+		int idx_map[PROBE_MAX_WANS];
+		int nfds = 0;
+		for (int i = 0; i < n_wans; i++) {
+			if (fds[i] >= 0) {
+				pfds[nfds].fd = fds[i];
+				pfds[nfds].events = POLLOUT;
+				pfds[nfds].revents = 0;
+				idx_map[nfds] = i;
+				nfds++;
+			}
+		}
+		int prc = poll(pfds, (nfds_t)nfds, (int)(rem + 1.0));
+		if (prc < 0) {
+			if (errno == EINTR)
+				continue;
+			break;
+		}
+		if (prc == 0)
+			break;
+
+		double now = mono_ms_now();
+		for (int k = 0; k < nfds; k++) {
+			if (pfds[k].revents == 0)
+				continue;
+			int i = idx_map[k];
+			int so_err = 0;
+			socklen_t slen = sizeof(so_err);
+			if (getsockopt(fds[i], SOL_SOCKET, SO_ERROR, &so_err, &slen) == 0 && so_err == 0) {
+				out[i].ok = 1;
+				out[i].rtt_ms = now - t0[i];
+				if (out[i].rtt_ms < 0.05)
+					out[i].rtt_ms = 0.1;
+			} else {
+				snprintf(out[i].err, sizeof(out[i].err), "%s",
+				         so_err == ECONNREFUSED ? "refused" :
+				         (so_err == ENETUNREACH ? "unreach" : "error"));
+			}
+			close_rst(fds[i]);
+			fds[i] = -1;
+			active--;
+		}
+	}
+
+	for (int i = 0; i < n_wans; i++) {
+		if (fds[i] >= 0) {
+			snprintf(out[i].err, sizeof(out[i].err), "timeout");
+			close_rst(fds[i]);
+			fds[i] = -1;
+		}
+	}
+	return n_wans;
+}
+
 #ifndef MWAN_TCN_NO_MAIN
 static float read_loadavg_1m(void) {
 	FILE *fp = fopen("/proc/loadavg", "r");
@@ -464,6 +654,67 @@ int main(int argc, char **argv) {
 		} else if (strcmp(argv[i], "--max-load") == 0 && i + 1 < argc) {
 			max_load = strtof(argv[++i], NULL);
 		}
+	}
+
+	if (strcmp(cmd, "probe-tcp") == 0) {
+		const char *dst_ip = "";
+		int port = 443;
+		int timeout_ms = 900;
+		MwanTcpProbeWan wans[PROBE_MAX_WANS];
+		MwanTcpProbeRes res[PROBE_MAX_WANS];
+		int n_wans = 0;
+
+		for (int i = 2; i < argc; i++) {
+			if (strcmp(argv[i], "--ip") == 0 && i + 1 < argc) {
+				dst_ip = argv[++i];
+			} else if (strcmp(argv[i], "--port") == 0 && i + 1 < argc) {
+				port = atoi(argv[++i]);
+			} else if (strcmp(argv[i], "--timeout") == 0 && i + 1 < argc) {
+				timeout_ms = atoi(argv[++i]);
+			} else if (strcmp(argv[i], "--wan") == 0 && i + 1 < argc && n_wans < PROBE_MAX_WANS) {
+				/* Format: <id>:<dev>:<src_ip>:<mark_hex> */
+				char buf[160];
+				snprintf(buf, sizeof(buf), "%s", argv[++i]);
+				MwanTcpProbeWan *w = &wans[n_wans];
+				memset(w, 0, sizeof(*w));
+				char *p1 = strchr(buf, ':');
+				char *p2 = p1 ? strchr(p1 + 1, ':') : NULL;
+				char *p3 = p2 ? strchr(p2 + 1, ':') : NULL;
+				if (p1) *p1 = '\0';
+				if (p2) *p2 = '\0';
+				if (p3) *p3 = '\0';
+				snprintf(w->id, sizeof(w->id), "%.*s", (int)(sizeof(w->id) - 1), buf);
+				if (p1) snprintf(w->dev, sizeof(w->dev), "%.*s", (int)(sizeof(w->dev) - 1), p1 + 1);
+				if (p2) snprintf(w->src_ip, sizeof(w->src_ip), "%.*s", (int)(sizeof(w->src_ip) - 1), p2 + 1);
+				if (p3 && p3[1] != '\0') w->mark = (uint32_t)strtoul(p3 + 1, NULL, 0);
+				if (w->id[0] != '\0')
+					n_wans++;
+			}
+		}
+
+		int cnt = mwan_probe_tcp_multi(dst_ip, port, timeout_ms, wans, n_wans, res);
+		if (cnt < 0) {
+			printf("{\"ok\":false,\"error\":\"invalid_args\"}\n");
+			return 1;
+		}
+		printf("{\"ok\":true,\"ip\":");
+		print_json_str(dst_ip);
+		printf(",\"port\":%d,\"results\":[", port);
+		for (int i = 0; i < cnt; i++) {
+			if (i > 0)
+				putchar(',');
+			printf("{\"id\":");
+			print_json_str(res[i].id);
+			if (res[i].ok) {
+				printf(",\"ok\":true,\"rtt_ms\":%.1f}", res[i].rtt_ms);
+			} else {
+				printf(",\"ok\":false,\"err\":");
+				print_json_str(res[i].err[0] ? res[i].err : "error");
+				putchar('}');
+			}
+		}
+		printf("]}\n");
+		return 0;
 	}
 
 	MwanTcnState *st = calloc(1, sizeof(*st));

@@ -9,6 +9,7 @@ import * as hw from 'rtl9617c.multiwan_hw';
 import * as track from 'rtl9617c.multiwan_track';
 import * as catalog from 'rtl9617c.multiwan_catalog';
 import * as learn from 'rtl9617c.multiwan_learn';
+import * as autopilot from 'rtl9617c.multiwan_autopilot';
 
 let passed = 0, failed = 0;
 
@@ -1265,6 +1266,129 @@ let snap22 = learn.build_discovery_snapshot(mem, [
 assert_true('v22_snap_surfaces_niche_domain', length(filter(snap22.active_discoveries, d => d.root_domain == 'narwaltech.com')) == 1);
 assert_eq('v22_snap_has_shared_cdn_alert', length(snap22.shared_cdn_alerts), 1);
 assert_true('v22_snap_has_learned_records', length(snap22.learned_records) >= 3);
+
+/* ============================================================================
+ * Section 14: Stage 3b (v2.3) Auto-Pilot Trial, Scene Presets, Export/Import & Pro Pipeline
+ * ============================================================================ */
+let cfg_v23 = {
+	global: {
+		enabled: true, uplink_dev: 'pon0', manage_firewall: true, default_pool: 'main_sp',
+		proxy_compat: true, learn_enabled: true, ui_mode: 'scene', scene_preset: 'smart_agg',
+		autopilot_enabled: true, autopilot_mode: 'auto', autopilot_trial_hours: 72,
+		autopilot_min_samples: 4, autopilot_min_adv_ms: 15, autopilot_probe_budget: 3,
+		autopilot_max_rules: 32, learn_ignore: ['ignored-site.test']
+	},
+	services: [
+		{ id: 'wan1', enabled: true, name: 'Telecom', type: 'internet', mode: 'pppoe', vid: '41', weight: 10, priority: 10, defaultroute: true, split_dns: '202.96.128.86' },
+		{ id: 'wan2', enabled: true, name: 'Unicom', type: 'internet', mode: 'pppoe', vid: '42', weight: 10, priority: 10, defaultroute: true, split_dns: '123.123.123.123' }
+	],
+	port_binds: [],
+	pools: [
+		{ id: 'main_sp', enabled: true, name: 'Main SP', policy: 'src_dst_sticky', members: ['wan1:10:10', 'wan2:10:10'], sticky_timeout: 600 }
+	],
+	rules: [
+		{ id: 'r_bili', enabled: true, name: 'Bili Explicit', family: 'both', proto: 'any', match_domains: ['bilibili.com'], split_dns: true, target: 'wan1', sticky: true, on_offline: 'fallback' }
+	],
+	ipsets: []
+};
+let c_v23 = topo.compile_topology(cfg_v23, { present_ports: ['lan1', 'lan2'], has_kmod_macvlan: true, macvlan_hw_offload: true });
+assert_true('v23_compile_ok', c_v23.ok);
+
+/* 14.1 Auto-Pilot DPI ingestion: clean domain, explicit override, shared CDN skip, ignore list */
+let ap = autopilot.make_autopilot_state(1700001000, 72);
+let ap_evs = [
+	{ family: 4, proto: 6, src_ip: '192.168.2.10', sport: 40001, dst_ip: '110.242.68.10', dport: 443, app_id: '', app_name: 'Steam', host: 'store.steampowered.com', bytes: 120000 },
+	{ family: 4, proto: 6, src_ip: '192.168.2.10', sport: 40002, dst_ip: '110.242.68.10', dport: 443, app_id: '', app_name: 'Steam', host: 'cdn.steampowered.com', bytes: 80000 },
+	{ family: 4, proto: 6, src_ip: '192.168.2.10', sport: 40003, dst_ip: '114.236.92.1', dport: 443, app_id: '', app_name: 'Bilibili', host: 'api.bilibili.com', bytes: 50000 },
+	{ family: 4, proto: 6, src_ip: '192.168.2.10', sport: 40004, dst_ip: '104.18.20.5', dport: 443, app_id: '', app_name: 'SharedApp', host: 'a.sharedcdn.test', bytes: 40000 },
+	{ family: 4, proto: 6, src_ip: '192.168.2.10', sport: 40005, dst_ip: '198.51.100.55', dport: 443, app_id: '', app_name: '', host: 'sub.ignored-site.test', bytes: 10000 }
+];
+autopilot.ingest_dpi_candidates(ap, ap_evs, [], fallback_cat, cfg_v23, { '104.18.20.5': true }, 1700001010);
+assert_eq('v23_ap_steam_trialing', ap.candidates['dom:steampowered.com'].status, 'trialing');
+assert_eq('v23_ap_bili_explicit_override', ap.candidates['dom:bilibili.com'].status, 'pinned_override');
+assert_eq('v23_ap_shared_cdn_skipped', ap.candidates['dom:sharedcdn.test'].status, 'shared_cdn_skip');
+assert_eq('v23_ap_ignored_marked', ap.candidates['dom:ignored-site.test'].status, 'ignored');
+
+/* 14.2 Probe target picking respects exclusions & budget */
+let picks = autopilot.pick_autopilot_probe_targets(ap, cfg_v23, ['wan1', 'wan2'], 1700001020);
+assert_eq('v23_ap_picks_only_eligible', length(picks), 1);
+assert_eq('v23_ap_picks_steam', picks[0].key, 'dom:steampowered.com');
+
+/* 14.3 Multi-WAN TCP RTT scoring -> 2-streak anti-flapping -> auto-classified */
+for (let r = 0; r < 5; r++) {
+	autopilot.record_autopilot_probe(ap, 'dom:steampowered.com', {
+		wan1: { ok: true, rtt_ms: 48.0 + r * 0.5 },
+		wan2: { ok: true, rtt_ms: 14.0 + r * 0.2 }
+	}, cfg_v23, 1700001050 + r * 35);
+}
+let sc = ap.candidates['dom:steampowered.com'];
+assert_eq('v23_ap_classified_auto', sc.status, 'classified');
+assert_eq('v23_ap_winner_wan2', sc.recommended_wan, 'wan2');
+assert_true('v23_ap_gain_over_30ms', sc.gain_ms >= 30.0);
+assert_true('v23_ap_confidence_high', sc.confidence >= 80);
+
+/* 14.4 Auto-Pilot Tier-3a virtual rules -> dnsmasq Split DNS + nftables @mwan_ap_wan2_v4 */
+let vrules_on = autopilot.build_autopilot_virtual_rules(ap, cfg_v23, { wan1: { status: 'online' }, wan2: { status: 'online' } });
+assert_eq('v23_vrules_one_bucket', length(vrules_on), 1);
+assert_eq('v23_vrules_svc_wan2', vrules_on[0].svc_id, 'wan2');
+let sd23 = catalog.resolve_wan_split_dns(c_v23, {}, { wan1: { status: 'online' }, wan2: { status: 'online' } });
+let dm23 = catalog.render_dnsmasq_nftset_conf(c_v23, cfg_v23, fallback_cat, sd23, { wan1: { status: 'online' }, wan2: { status: 'online' } }, vrules_on);
+assert_true('v23_dnsmasq_emits_ap_nftset', index(dm23.conf, 'nftset=/steampowered.com/4#inet#rtl9617c_mwan#mwan_ap_wan2_v4,6#inet#rtl9617c_mwan#mwan_ap_wan2_v6') >= 0);
+assert_true('v23_dnsmasq_emits_ap_split_dns', index(dm23.conf, 'server=/steampowered.com/123.123.123.123') >= 0);
+
+let nft23_on = nft.render_nft_ruleset(c_v23, cfg_v23, { wan1: { status: 'online' }, wan2: { status: 'online' } }, {
+	hot_reload: false, catalog: fallback_cat, split_dns_pins: dm23.output_pins, autopilot_vrules: vrules_on
+});
+assert_true('v23_nft_ap_set_defined', index(nft23_on, 'set mwan_ap_wan2_v4') >= 0);
+let p_exp23 = index(nft23_on, 'rtl9617c-mwan:rule:r_bili');
+let p_ap23 = index(nft23_on, 'rtl9617c-mwan:autopilot:wan2');
+let p_aff23 = index(nft23_on, 'rtl9617c-mwan:affinity:wan1');
+assert_true('v23_nft_tier_order_explicit_ap_affinity', p_exp23 >= 0 && p_ap23 > p_exp23 && p_aff23 > p_ap23);
+
+/* 14.5 Turning OFF autopilot_enabled stops live Tier-3a steering BUT keeps results exportable for fine-tuning! */
+cfg_v23.global.autopilot_enabled = false;
+let vrules_off = autopilot.build_autopilot_virtual_rules(ap, cfg_v23, { wan1: { status: 'online' }, wan2: { status: 'online' } });
+assert_eq('v23_disabled_emits_no_vrules', length(vrules_off), 0);
+let nft23_off = nft.render_nft_ruleset(c_v23, cfg_v23, { wan1: { status: 'online' }, wan2: { status: 'online' } }, {
+	hot_reload: false, catalog: fallback_cat, autopilot_vrules: vrules_off
+});
+assert_true('v23_disabled_omits_ap_nft_rules', index(nft23_off, 'rtl9617c-mwan:autopilot:') < 0);
+
+let exp_json = autopilot.export_config_payload(cfg_v23, ap, { scope: 'autopilot', format: 'json' });
+assert_true('v23_export_json_works_when_off', exp_json.ok && exp_json.count == 1 && index(exp_json.content, 'steampowered.com') >= 0);
+let exp_uci = autopilot.export_config_payload(cfg_v23, ap, { scope: 'autopilot', format: 'uci' });
+assert_true('v23_export_uci_works_when_off', exp_uci.ok && index(exp_uci.content, "config rule 'ap_") >= 0 && index(exp_uci.content, 'Auto-Pilot evidence') >= 0);
+let exp_full = autopilot.export_config_payload(cfg_v23, ap, { scope: 'full', format: 'json' });
+assert_true('v23_export_full_json_ok', exp_full.ok && index(exp_full.content, '"pools"') >= 0 && index(exp_full.content, '"autopilot_rules"') >= 0);
+
+/* 14.6 Import validator parses edited Auto-Pilot JSON cleanly and rejects malformed payloads */
+let imp_ok = autopilot.validate_import_json(exp_json.content, 'merge_rules', cfg_v23);
+assert_true('v23_import_valid_json_ok', imp_ok.ok && length(imp_ok.rules) == 1 && imp_ok.rules[0].target == 'wan2');
+let imp_bad = autopilot.validate_import_json('{not-valid-json', 'merge_rules', cfg_v23);
+assert_true('v23_import_rejects_bad_json', !imp_bad.ok && length(imp_bad.errors) >= 1);
+
+/* 14.7 Scene Mode 5 presets generate clean pools, P2P synergy & scene_* rules */
+let sc_agg = autopilot.build_scene_preset_plan({ preset: 'smart_agg', weights: { wan1: 2, wan2: 1 }, p2p_accel: true }, cfg_v23);
+assert_true('v23_scene_smart_agg_ok', sc_agg.ok && length(sc_agg.pools) == 2 && sc_agg.pools[0].policy == 'src_dst_sticky' && sc_agg.pools[1].policy == 'per_conn');
+let sc_isp = autopilot.build_scene_preset_plan({ preset: 'isp_direct', isp_map: { wan1: 'ct', wan2: 'cu' } }, cfg_v23);
+assert_true('v23_scene_isp_direct_ok', sc_isp.ok && length(sc_isp.scene_rules) == 2 && sc_isp.scene_rules[0].id == 'scene_isp_ct');
+let sc_game = autopilot.build_scene_preset_plan({ preset: 'gaming_lowlat' }, cfg_v23);
+assert_true('v23_scene_gaming_ok', sc_game.ok && sc_game.pools[0].policy == 'lowest_latency' && length(sc_game.scene_rules) == 1);
+let sc_fo = autopilot.build_scene_preset_plan({ preset: 'active_standby', primary_wan: 'wan2' }, cfg_v23);
+assert_true('v23_scene_failover_ok', sc_fo.ok && sc_fo.pools[0].policy == 'failover' && index(sc_fo.pools[0].members[1], 'wan2:10:') == 0);
+let sc_ov = autopilot.build_scene_preset_plan({ preset: 'overflow_auto', primary_wan: 'wan1', overflow_pct: 75 }, cfg_v23);
+assert_true('v23_scene_overflow_ok', sc_ov.ok && sc_ov.pools[0].policy == 'overflow' && sc_ov.pools[0].overflow_pct == 75);
+
+/* 14.8 Telemetry parser captures rtl9617c-mwan:autopilot counters & @mwan_ap_* set counts */
+let ap_nft_mock = sprintf('%J', {
+	nftables: [
+		{ rule: { comment: 'rtl9617c-mwan:autopilot:wan2', expr: [{ counter: { packets: 420, bytes: 128000 } }] } },
+		{ set: { name: 'mwan_ap_wan2_v4', elem: ['110.242.68.10', '110.242.68.11'] } }
+	]
+});
+let ap_tel = hw.parse_nft_telemetry_json(ap_nft_mock, {});
+assert_eq('v23_nft_tel_ap_counter', ap_tel.autopilot_counters.wan2.packets, 420);
+assert_eq('v23_nft_tel_ap_set_cnt', ap_tel.autopilot_set_counts.wan2.v4, 2);
 
 print(sprintf('test_multiwan.uc: %d passed, %d failed\n', passed, failed));
 exit(failed == 0 ? 0 : 1);
