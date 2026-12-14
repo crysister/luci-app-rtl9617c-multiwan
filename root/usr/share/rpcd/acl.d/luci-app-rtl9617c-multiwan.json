@@ -5,7 +5,10 @@
 			"ubus": {
 				"luci.rtl9617c-multiwan": [
 					"status",
-					"preview"
+					"preview",
+					"telemetry",
+					"list_sticky",
+					"simulate_route"
 				]
 			},
 			"uci": [
@@ -23,11 +26,14 @@
 					"delete_pool",
 					"save_rule",
 					"delete_rule",
+					"reorder_rules",
 					"save_ipset",
 					"delete_ipset",
 					"apply",
 					"rollback",
 					"flush_wan",
+					"flush_sticky",
+					"reset_counters",
 					"probe_now"
 				]
 			},

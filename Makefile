@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-rtl9617c-multiwan
-PKG_VERSION:=1.0.0
+PKG_VERSION:=2.0.0
 PKG_RELEASE:=1
 PKG_LICENSE:=GPL-2.0-or-later
 PKG_BUILD_DEPENDS:=luci-base/host
@@ -72,6 +72,7 @@ define Package/luci-app-rtl9617c-multiwan/install
 	$(INSTALL_DIR) $(1)/www/luci-static/resources/rtl9617c-multiwan
 	$(INSTALL_DATA) ./htdocs/luci-static/resources/rtl9617c-multiwan/common.css $(1)/www/luci-static/resources/rtl9617c-multiwan/common.css
 	$(INSTALL_DATA) ./htdocs/luci-static/resources/rtl9617c-multiwan/common.js $(1)/www/luci-static/resources/rtl9617c-multiwan/common.js
+	$(INSTALL_DATA) ./htdocs/luci-static/resources/rtl9617c-multiwan/charts.js $(1)/www/luci-static/resources/rtl9617c-multiwan/charts.js
 
 	$(INSTALL_DIR) $(1)/www/luci-static/resources/view/rtl9617c-multiwan
 	$(INSTALL_DATA) ./htdocs/luci-static/resources/view/rtl9617c-multiwan/cockpit.js $(1)/www/luci-static/resources/view/rtl9617c-multiwan/cockpit.js

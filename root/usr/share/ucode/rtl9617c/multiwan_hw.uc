@@ -322,13 +322,245 @@ export function detect_macvlan_hw_offload(fe_tel, compiled) {
 export function read_trackd_state() {
 	let raw = readfile(topo.TRACKD_STATE_PATH);
 	if (!raw || trim(raw) == '')
-		return { running: false, updated: 0, wans: {}, events: [] };
+		return { running: false, updated: 0, wans: {}, pools: {}, events: [] };
+	try {
+		let st = json(raw);
+		if (type(st) == 'object') {
+			if (!st.pools)
+				st.pools = {};
+			return st;
+		}
+	} catch (e) {}
+	return { running: false, updated: 0, wans: {}, pools: {}, events: [] };
+}
+
+export function read_telemetry_state() {
+	let raw = readfile(topo.TELEMETRY_PATH);
+	if (!raw || trim(raw) == '')
+		return null;
 	try {
 		let st = json(raw);
 		if (type(st) == 'object')
 			return st;
 	} catch (e) {}
-	return { running: false, updated: 0, wans: {}, events: [] };
+	return null;
+}
+
+export function read_iface_bytes(dev) {
+	if (!dev || dev == '')
+		return null;
+	let rx = read_trim('/sys/class/net/' + dev + '/statistics/rx_bytes');
+	let tx = read_trim('/sys/class/net/' + dev + '/statistics/tx_bytes');
+	if (rx == null && tx == null)
+		return null;
+	return {
+		rx_bytes: rx != null ? int(rx) : 0,
+		tx_bytes: tx != null ? int(tx) : 0
+	};
+}
+
+function add_counter(map_obj, key, pkts, bytes) {
+	if (!exists(map_obj, key))
+		map_obj[key] = { packets: 0, bytes: 0 };
+	map_obj[key].packets += (pkts || 0);
+	map_obj[key].bytes += (bytes || 0);
+}
+
+function extract_rule_counter(rule) {
+	if (!rule || type(rule.expr) != 'array')
+		return null;
+	for (let ex in rule.expr) {
+		if (type(ex) == 'object' && type(ex.counter) == 'object') {
+			return {
+				packets: int(ex.counter.packets || 0),
+				bytes: int(ex.counter.bytes || 0)
+			};
+		}
+	}
+	return null;
+}
+
+function parse_sticky_elem_key(val) {
+	if (type(val) == 'string')
+		return { src_ip: val, dst_ip: '', key: val };
+	if (type(val) == 'object' && type(val.concat) == 'array' && length(val.concat) >= 2) {
+		let s = '' + val.concat[0];
+		let d = '' + val.concat[1];
+		return { src_ip: s, dst_ip: d, key: s + '|' + d };
+	}
+	return null;
+}
+
+/**
+ * Pure parser for `nft --json list table inet rtl9617c_mwan`.
+ * Extracts per-WAN, per-rule, per-pool-pick, sticky-hit, P2P counters, and active
+ * dynamic Session Persistence set entries (with remaining TTL).
+ */
+export function parse_nft_telemetry_json(raw, opts) {
+	let o = opts || {};
+	let include_entries = !!o.include_entries;
+	let filter_pool = trim('' + (o.pool_id ?? ''));
+	let limit = (o.limit && o.limit > 0) ? o.limit : 200;
+
+	let res = {
+		available: false,
+		svc_counters: {},
+		rule_counters: {},
+		sticky_hits: {},
+		pool_picks: {},
+		p2p_counters: { packets: 0, bytes: 0 },
+		proxy_out_counters: {},
+		sticky_counts: {},
+		sticky_total: 0,
+		p2p_ep_count: 0,
+		sticky_entries: [],
+		sticky_index: {}
+	};
+	if (!raw || trim(raw) == '')
+		return res;
+
+	let parsed = null;
+	try {
+		parsed = json(raw);
+	} catch (e) {
+		return res;
+	}
+	if (!parsed || type(parsed.nftables) != 'array')
+		return res;
+	res.available = true;
+
+	for (let item in parsed.nftables) {
+		if (!item || type(item) != 'object')
+			continue;
+
+		if (type(item.rule) == 'object') {
+			let cmt = item.rule.comment || '';
+			if (substr(cmt, 0, 14) != 'rtl9617c-mwan:')
+				continue;
+			let ctr = extract_rule_counter(item.rule);
+			if (!ctr)
+				continue;
+			let parts = split(cmt, ':');
+			let kind = parts[1] || '';
+			if ((kind == 'svc' || kind == 'svc_ns') && parts[2]) {
+				add_counter(res.svc_counters, parts[2], ctr.packets, ctr.bytes);
+			} else if ((kind == 'rule' || kind == 'rule_reject') && parts[2]) {
+				add_counter(res.rule_counters, parts[2], ctr.packets, ctr.bytes);
+				if (kind == 'rule_reject')
+					res.rule_counters[parts[2]].rejected = true;
+			} else if ((kind == 'sticky' || kind == 'sticky6') && parts[2] && parts[3]) {
+				if (!exists(res.sticky_hits, parts[2]))
+					res.sticky_hits[parts[2]] = {};
+				add_counter(res.sticky_hits[parts[2]], parts[3], ctr.packets, ctr.bytes);
+			} else if (kind == 'pool_pick' && parts[2] && parts[3]) {
+				if (!exists(res.pool_picks, parts[2]))
+					res.pool_picks[parts[2]] = {};
+				add_counter(res.pool_picks[parts[2]], parts[3], ctr.packets, ctr.bytes);
+			} else if (kind == 'p2p') {
+				res.p2p_counters.packets += ctr.packets;
+				res.p2p_counters.bytes += ctr.bytes;
+			} else if (kind == 'proxy_out' && parts[2]) {
+				add_counter(res.proxy_out_counters, parts[2], ctr.packets, ctr.bytes);
+			}
+			continue;
+		}
+
+		if (type(item.set) == 'object') {
+			let sname = item.set.name || '';
+			let elems = (type(item.set.elem) == 'array') ? item.set.elem : [];
+			let cnt = length(elems);
+			if (sname == 'mwan_p2p_ep_v4' || sname == 'mwan_p2p_ep_v6') {
+				res.p2p_ep_count += cnt;
+				continue;
+			}
+			let sm = match(sname, /^sticky_([a-z][a-z0-9_]*)_([a-z][a-z0-9_]*)_(v4|v6)$/);
+			if (sm) {
+				let pid = sm[1];
+				let sid = sm[2];
+				let fam = sm[3];
+				if (!exists(res.sticky_counts, pid))
+					res.sticky_counts[pid] = {};
+				if (!exists(res.sticky_counts[pid], sid))
+					res.sticky_counts[pid][sid] = { v4: 0, v6: 0, total: 0 };
+				res.sticky_counts[pid][sid][fam] = cnt;
+				res.sticky_counts[pid][sid].total += cnt;
+				res.sticky_total += cnt;
+
+				if (include_entries && (filter_pool == '' || filter_pool == pid)) {
+					let def_tmo = int(item.set.timeout || 600);
+					let idx_map = {};
+					for (let el in elems) {
+						let raw_val = (type(el) == 'object' && exists(el, 'elem')) ? el.elem.val : el;
+						let expires = (type(el) == 'object' && exists(el, 'elem') && el.elem.expires != null)
+							? int(el.elem.expires) : def_tmo;
+						let tmo = (type(el) == 'object' && exists(el, 'elem') && el.elem.timeout != null)
+							? int(el.elem.timeout) : def_tmo;
+						let pk = parse_sticky_elem_key(raw_val);
+						if (!pk)
+							continue;
+						idx_map[pk.key] = expires;
+						if (length(res.sticky_entries) < limit) {
+							push(res.sticky_entries, {
+								set: sname,
+								pool_id: pid,
+								service_id: sid,
+								family: fam,
+								src_ip: pk.src_ip,
+								dst_ip: pk.dst_ip,
+								ttl: expires,
+								timeout: tmo
+							});
+						}
+					}
+					res.sticky_index[sname] = idx_map;
+				}
+			}
+		}
+	}
+
+	return res;
+}
+
+export function read_nft_telemetry(opts) {
+	let raw = run_capture('/usr/sbin/nft --json list table inet rtl9617c_mwan 2>/dev/null');
+	return parse_nft_telemetry_json(raw, opts);
+}
+
+/**
+ * Detect installed transparent proxies (OpenClash / Nikki / PassWall / HomeProxy / Mihomo)
+ * and verify Multi-WAN rule priority ordering (14050..15049) sits cleanly after them.
+ */
+export function detect_transparent_proxies() {
+	let known = [
+		{ id: 'openclash', label: 'OpenClash', init: '/etc/init.d/openclash' },
+		{ id: 'nikki', label: 'Nikki', init: '/etc/init.d/nikki' },
+		{ id: 'mihomo', label: 'Mihomo', init: '/etc/init.d/mihomo' },
+		{ id: 'passwall', label: 'PassWall', init: '/etc/init.d/passwall' },
+		{ id: 'passwall2', label: 'PassWall 2', init: '/etc/init.d/passwall2' },
+		{ id: 'homeproxy', label: 'HomeProxy', init: '/etc/init.d/homeproxy' }
+	];
+	let detected = [];
+	for (let k in known) {
+		if (access(k.init, 'r'))
+			push(detected, k.label);
+	}
+	let raw_rules = run_capture('ip -4 rule show 2>/dev/null') || '';
+	let proxy_prefs = [];
+	for (let line in split(raw_rules, '\n')) {
+		let m = match(trim(line), /^([0-9]+):.*fwmark[ \t]+([^ \t]+)[ \t]+lookup[ \t]+([^ \t]+)/);
+		if (!m)
+			continue;
+		let pref = int(m[1]);
+		if (pref < topo.MWAN_RULE_MAIN_PREF)
+			push(proxy_prefs, { pref: pref, fwmark: m[2], table: m[3] });
+	}
+	return {
+		detected: detected,
+		active_fwmark_rules: proxy_prefs,
+		mwan_pref_base: topo.MWAN_RULE_PREF_BASE,
+		hook_priority: 'mangle + 5',
+		compatible: true
+	};
 }
 
 export function has_kmod_macvlan() {

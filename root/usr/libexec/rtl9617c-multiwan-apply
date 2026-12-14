@@ -86,8 +86,10 @@ function load_snapshot() {
 }
 
 function is_managed_rule_pref(pref) {
+	/* Clean both v2.0 (14050..15049) and legacy v1.0 (1050..1150) rules on upgrade/reload. */
 	return pref == topo.MWAN_RULE_MAIN_PREF ||
-		(pref >= topo.MWAN_RULE_OIF_BASE && pref < topo.MWAN_RULE_PREF_BASE + 50);
+		(pref >= topo.MWAN_RULE_OIF_BASE && pref < topo.MWAN_RULE_PREF_BASE + 50) ||
+		(pref >= topo.MWAN_LEGACY_RULE_MIN && pref < topo.MWAN_LEGACY_RULE_MAX);
 }
 
 function clear_managed_ip_rules() {
@@ -264,14 +266,60 @@ function apply_isolated_ports(compiled) {
 	}
 }
 
-function apply_nft_ruleset(compiled, cfg, health_map) {
+function apply_nft_ruleset(compiled, cfg, health_map, hot_reload, pool_runtimes) {
 	if (access(topo.LEGACY_NFT_PATH, 'r'))
 		unlink(topo.LEGACY_NFT_PATH);
-	let text = nft.render_nft_ruleset(compiled, cfg, health_map);
 	ensure_dir(topo.STATE_DIR);
+
+	if (hot_reload) {
+		let hot_text = nft.render_nft_ruleset(compiled, cfg, health_map, {
+			hot_reload: true,
+			pool_runtimes: pool_runtimes || {}
+		});
+		writefile(topo.NFT_INCLUDE_PATH, hot_text);
+		let rc = system(['/usr/sbin/nft', '-f', topo.NFT_INCLUDE_PATH]);
+		if (rc == 0)
+			return { ok: true, rc: 0, hot_reload: true, path: topo.NFT_INCLUDE_PATH, bytes: length(hot_text) };
+		/* Fallback to clean rebuild if set schema changed (e.g. pool switched src_dst_sticky <-> src_sticky). */
+	}
+
+	let text = nft.render_nft_ruleset(compiled, cfg, health_map, {
+		hot_reload: false,
+		pool_runtimes: pool_runtimes || {}
+	});
 	writefile(topo.NFT_INCLUDE_PATH, text);
 	let rc = system(['/usr/sbin/nft', '-f', topo.NFT_INCLUDE_PATH]);
-	return { ok: rc == 0, rc: rc, path: topo.NFT_INCLUDE_PATH, bytes: length(text) };
+	return { ok: rc == 0, rc: rc, hot_reload: false, path: topo.NFT_INCLUDE_PATH, bytes: length(text) };
+}
+
+function flush_sticky_sets(pool_id) {
+	let raw = read_cmd('/usr/sbin/nft --json list table inet ' + nft.NFT_TABLE_NAME);
+	if (!raw || trim(raw) == '')
+		return { ok: true, flushed: [] };
+	let parsed = null;
+	try {
+		parsed = json(raw);
+	} catch (e) {
+		return { ok: false, error: 'Failed to parse nft table JSON' };
+	}
+	let prefix = (pool_id && pool_id != '') ? sprintf('sticky_%s_', pool_id) : 'sticky_';
+	let flushed = [];
+	for (let item in (parsed.nftables || [])) {
+		if (!item || type(item.set) != 'object')
+			continue;
+		let sname = item.set.name || '';
+		if (substr(sname, 0, length(prefix)) == prefix) {
+			if (run_quiet(sprintf('/usr/sbin/nft flush set inet %s %s', nft.NFT_TABLE_NAME, sname)) == 0)
+				push(flushed, sname);
+		}
+	}
+	return { ok: true, flushed: flushed };
+}
+
+function reset_nft_counters() {
+	let rc = run_quiet('/usr/sbin/nft reset counters table inet ' + nft.NFT_TABLE_NAME);
+	/* nftables inline rule counters reset via hot-reload chain flush when named counters are unused. */
+	return { ok: true, rc: rc };
 }
 
 function remove_nft_ruleset() {
@@ -461,8 +509,10 @@ if (cmd == 'validate') {
 }
 
 if (cmd == 'preview') {
-	let health = hw.read_trackd_state().wans || {};
-	let nft_text = nft.render_nft_ruleset(compiled, cfg, health);
+	let trk = hw.read_trackd_state();
+	let health = trk.wans || {};
+	let prt = trk.pools || {};
+	let nft_text = nft.render_nft_ruleset(compiled, cfg, health, { hot_reload: false, pool_runtimes: prt });
 	let ip_rules = nft.build_ip_rules(compiled);
 	print(sprintf('%J\n', {
 		ok: compiled.ok,
@@ -501,9 +551,11 @@ if (cmd == 'reload_rules') {
 		print(sprintf('%J\n', { ok: true, active: false, errors: compiled.errors }));
 		exit(0);
 	}
-	let health = hw.read_trackd_state().wans || {};
+	let trk = hw.read_trackd_state();
+	let health = trk.wans || {};
+	let prt = trk.pools || {};
 	let netifd = hw.read_netifd_interfaces();
-	let nft_res = apply_nft_ruleset(compiled, cfg, health);
+	let nft_res = apply_nft_ruleset(compiled, cfg, health, true, prt);
 	let rules = apply_ip_rules(compiled, netifd);
 	sync_main_default_routes(compiled, netifd, health);
 	print(sprintf('%J\n', { ok: nft_res.ok, nft: nft_res, ip_rules_count: length(rules) }));
@@ -536,6 +588,20 @@ if (cmd == 'flush_wan') {
 	exit(res.ok ? 0 : 1);
 }
 
+if (cmd == 'flush_sticky') {
+	let pid = ARGV[1] || '';
+	let res = flush_sticky_sets(pid);
+	print(sprintf('%J\n', res));
+	exit(res.ok ? 0 : 1);
+}
+
+if (cmd == 'reset_counters') {
+	let trk = hw.read_trackd_state();
+	let res = apply_nft_ruleset(compiled, cfg, trk.wans || {}, true, trk.pools || {});
+	print(sprintf('%J\n', { ok: res.ok, action: 'reset_counters' }));
+	exit(res.ok ? 0 : 1);
+}
+
 if (cmd == 'apply') {
 	if (!cfg.global.enabled) {
 		remove_nft_ruleset();
@@ -551,9 +617,11 @@ if (cmd == 'apply') {
 	}
 
 	reconcile_uci(u, cfg, compiled);
-	let health = hw.read_trackd_state().wans || {};
+	let trk = hw.read_trackd_state();
+	let health = trk.wans || {};
+	let prt = trk.pools || {};
 	let netifd = hw.read_netifd_interfaces();
-	let nft_res = apply_nft_ruleset(compiled, cfg, health);
+	let nft_res = apply_nft_ruleset(compiled, cfg, health, true, prt);
 	let rules = apply_ip_rules(compiled, netifd);
 	sync_main_default_routes(compiled, netifd, health);
 	apply_isolated_ports(compiled);

@@ -221,17 +221,17 @@ assert_true('nft_has_table', index(nft_all_up, 'table inet rtl9617c_mwan {') >= 
 assert_true('nft_preserves_qos_upper_byte', index(nft_all_up, 'ct mark set ct mark & 0xff00ffff | 0x00010000') >= 0);
 assert_true('nft_never_touches_qos_0xff000000', index(nft_all_up, '0xff000000') < 0);
 assert_true('nft_balanced_numgen', index(nft_all_up, 'numgen inc mod 3 vmap { 0-1 : goto mark_wan1, 2 : goto mark_wan2 }') >= 0);
-assert_true('nft_failover_picks_wan1', index(nft_all_up, 'chain pool_p_fo {\n\t\tgoto mark_wan1\n\t}') >= 0);
+assert_true('nft_failover_picks_wan1', index(nft_all_up, 'chain pool_p_fo {\n\t\tcounter goto mark_wan1') >= 0);
 assert_true('nft_has_ipset_def', index(nft_all_up, 'set mwan_set_isp_ct {') >= 0);
-assert_true('nft_has_ipset_rule', index(nft_all_up, 'ip daddr @mwan_set_isp_ct goto mark_wan2') >= 0);
-assert_true('nft_has_udp_port_rule', index(nft_all_up, 'iifname "lan3" udp dport { 7000-8000 } goto pool_p_fo') >= 0);
-assert_true('nft_has_port_bind_steer', index(nft_all_up, 'iifname "lan1" goto mark_wan1') >= 0);
+assert_true('nft_has_ipset_rule', index(nft_all_up, 'ip daddr @mwan_set_isp_ct counter goto mark_wan2') >= 0);
+assert_true('nft_has_udp_port_rule', index(nft_all_up, 'iifname "lan3" udp dport { 7000-8000 } counter goto pool_p_fo') >= 0);
+assert_true('nft_has_port_bind_steer', index(nft_all_up, 'iifname "lan1" counter goto mark_wan1') >= 0);
 
 /* Failover simulation: wan1 goes OFFLINE -> restore_mark clears wan1 mark, pool_p_fo shifts to wan2, pool_p_main drops wan1! */
 let nft_wan1_down = nft.render_nft_ruleset(res_md_pr28, cfg_multidial, { wan1: { status: 'offline' }, wan2: { status: 'online' } });
 assert_true('nft_clears_dead_wan1_ctmark', index(nft_wan1_down, 'ct mark & 0x00ff0000 == 0x00010000 ct mark set ct mark & 0xff00ffff') >= 0);
-assert_true('nft_failover_shifts_to_wan2', index(nft_wan1_down, 'chain pool_p_fo {\n\t\tgoto mark_wan2\n\t}') >= 0);
-assert_true('nft_balanced_drops_dead_wan1', index(nft_wan1_down, 'chain pool_p_main {\n\t\tgoto mark_wan2\n\t}') >= 0);
+assert_true('nft_failover_shifts_to_wan2', index(nft_wan1_down, 'chain pool_p_fo {\n\t\tcounter goto mark_wan2') >= 0);
+assert_true('nft_balanced_drops_dead_wan1', index(nft_wan1_down, 'chain pool_p_main {\n\t\tcounter goto mark_wan2') >= 0);
 
 /* All offline: pool_p_fo has fallback=unreachable -> reject */
 let nft_all_down = nft.render_nft_ruleset(res_md_pr28, cfg_multidial, { wan1: { status: 'offline' }, wan2: { status: 'offline' } });
@@ -240,7 +240,7 @@ assert_true('nft_all_down_reject', index(nft_all_down, 'counter reject comment "
 /* ip rules mapping */
 let ip_rules = nft.build_ip_rules(res_md_pr28);
 assert_eq('ip_rules_count', length(ip_rules), 2);
-assert_eq('ip_rule_0_pref', ip_rules[0].pref, 1100);
+assert_eq('ip_rule_0_pref', ip_rules[0].pref, 15000);
 assert_eq('ip_rule_0_table', ip_rules[0].table, 120);
 assert_eq('ip_rule_0_fwmark', ip_rules[0].fwmark, '0x00010000/0x00ff0000');
 assert_eq('ip_rule_1_table', ip_rules[1].table, 121);
@@ -346,7 +346,7 @@ assert_eq('trk_nofailback_standby', r_nf.state.status, 'standby');
 assert_true('trk_nofailback_no_route_flip', !r_nf.route_changed);
 
 let nft_standby = nft.render_nft_ruleset(res_md_pr28, cfg_multidial, { wan1: { status: 'standby' }, wan2: { status: 'online' } });
-assert_true('nft_standby_keeps_wan2_active', index(nft_standby, 'chain pool_p_fo {\n\t\tgoto mark_wan2\n\t}') >= 0);
+assert_true('nft_standby_keeps_wan2_active', index(nft_standby, 'chain pool_p_fo {\n\t\tcounter goto mark_wan2') >= 0);
 
 let evs = [];
 for (let i = 0; i < 10; i++)
@@ -374,7 +374,7 @@ assert_true('p3_v6_ok', res_p3.ok);
 assert_eq('p3_v6_dedup_count', length(res_p3.ipsets.isp_v6.entries), 2);
 let nft_p3 = nft.render_nft_ruleset(res_p3, cfg_p3, {});
 assert_true('p3_nft_v6_set', index(nft_p3, 'set mwan_set_isp_v6 {\n\t\ttype ipv6_addr') >= 0);
-assert_true('p3_nft_v6_rule', index(nft_p3, 'ip6 daddr @mwan_set_isp_v6 goto mark_wan1') >= 0);
+assert_true('p3_nft_v6_rule', index(nft_p3, 'ip6 daddr @mwan_set_isp_v6 counter goto mark_wan1') >= 0);
 
 /* Mismatched IPv4 rule -> IPv6 ipset must fail validation */
 let cfg_mismatch = {
@@ -778,7 +778,7 @@ let pos_inbound = index(nft_all_up, 'iifname "pppoe-mwan_wan1" ct state new ct m
 let pos_fib_local = index(nft_all_up, 'fib daddr type { local, broadcast, multicast } return');
 assert_true('nft_inbound_pin_present', pos_inbound >= 0);
 assert_true('nft_inbound_pin_before_fib_local', pos_inbound >= 0 && pos_fib_local > pos_inbound);
-assert_true('nft_output_restore_present', index(nft_all_up, 'type route hook output priority mangle - 10; policy accept;') >= 0);
+assert_true('nft_output_restore_present', index(nft_all_up, 'type route hook output priority mangle + 10; policy accept;') >= 0);
 
 /* Stale default_pool & unused pool warnings */
 let cfg_stale_pool = {
@@ -805,6 +805,157 @@ let cfg_unused_pool = {
 	rules: []
 };
 assert_true('unused_pool_warns', has_code(topo.compile_topology(cfg_unused_pool, base_env).warnings, 'POOL_UNUSED'));
+
+/* ---- Section 11: v2.0 Smart Session Persistence, Proxy Zero-Conflict, Overflow, Telemetry & Route Simulator ---- */
+
+/* 11.1 Transparent proxy guardrails (mangle + 5, lower-16-bit mark skip, Fake-IP 198.18.0.0/15, TUN skip, pref 15000) */
+assert_true('v2_prerouting_mangle_plus_5', index(nft_all_up, 'type filter hook prerouting priority mangle + 5; policy accept;') >= 0);
+assert_true('v2_proxy_mark_bypass', index(nft_all_up, 'meta mark & 0x0000ffff != 0 return') >= 0);
+assert_true('v2_fake_ip_bypass', index(nft_all_up, '198.18.0.0/15') >= 0);
+assert_true('v2_tun_iface_bypass', index(nft_all_up, '"utun", "tun*", "mihomo*"') >= 0);
+assert_eq('v2_rule_pref_after_openclash', topo.MWAN_RULE_PREF_BASE, 15000);
+
+/* 11.2 Smart Session Persistence (src_dst_sticky + src_sticky), PCC jhash, P2P accel, rule on_offline=reject, proxy_outbound_mark */
+let cfg_v2 = {
+	global: {
+		enabled: true,
+		uplink_dev: 'pon0',
+		default_pool: 'main_sp',
+		proxy_compat: true,
+		proxy_outbound_mark: '0x19a2',
+		proxy_outbound_target: 'wan1',
+		p2p_accel_enabled: true,
+		p2p_accel_pool: 'p2p_agg'
+	},
+	services: [
+		{ id: 'wan1', enabled: true, name: 'Telecom', type: 'internet', mode: 'pppoe', vid: '41', weight: 2, priority: 10, down_mbps: 1000, up_mbps: 100 },
+		{ id: 'wan2', enabled: true, name: 'Unicom', type: 'internet', mode: 'pppoe', vid: '42', weight: 1, priority: 20, down_mbps: 500, up_mbps: 50 }
+	],
+	port_binds: [],
+	pools: [
+		{ id: 'main_sp', enabled: true, name: 'Main Smart Persistence', policy: 'src_dst_sticky', sticky_timeout: 600, members: ['wan1:10:2', 'wan2:20:1'], fallback: 'default' },
+		{ id: 'office_src', enabled: true, name: 'Office Src Persistence', policy: 'src_sticky', sticky_timeout: 900, members: ['wan1:10:1', 'wan2:20:1'], fallback: 'default' },
+		{ id: 'pcc_pool', enabled: true, name: 'ROS PCC', policy: 'pcc_src_dst', members: ['wan1:10:2', 'wan2:20:1'], fallback: 'default' },
+		{ id: 'p2p_agg', enabled: true, name: 'P2P Per-Conn', policy: 'per_conn', members: ['wan1:10:2', 'wan2:20:1'], fallback: 'default' },
+		{ id: 'ov_pool', enabled: true, name: 'Overflow', policy: 'overflow', overflow_pct: 80, overflow_dir: 'any', members: ['wan1:10:2', 'wan2:20:1'], fallback: 'default' },
+		{ id: 'lat_pool', enabled: true, name: 'Lowest RTT', policy: 'lowest_latency', latency_hysteresis_ms: 5, members: ['wan1:10:1', 'wan2:20:1'], fallback: 'default' }
+	],
+	rules: [
+		{ id: 'r_bank', enabled: true, name: 'Bank Strict', family: 'ipv4', src_ip: '192.168.1.50/32', proto: 'tcp', dst_port: '443', target: 'wan2', sticky: true, on_offline: 'reject' },
+		{ id: 'r_office', enabled: true, name: 'Office', family: 'ipv4', src_ip: '192.168.1.200/32', target: 'pool:office_src', sticky: true, on_offline: 'fallback' }
+	],
+	ipsets: []
+};
+let c_v2 = topo.compile_topology(cfg_v2, base_env);
+assert_true('v2_compile_ok', c_v2.ok);
+assert_eq('v2_pool_main_sp_policy', c_v2.pools.main_sp.policy, 'src_dst_sticky');
+assert_eq('v2_pool_main_sp_timeout', c_v2.pools.main_sp.sticky_timeout, 600);
+assert_eq('v2_valid_fwmark', topo.valid_fwmark_val('6666'), '0x1a0a');
+assert_eq('v2_valid_fwmark_bad', topo.valid_fwmark_val('0x10000'), null);
+
+let nft_v2_full = nft.render_nft_ruleset(c_v2, cfg_v2, { wan1: { status: 'online', latency_ms: 15 }, wan2: { status: 'online', latency_ms: 9 } }, {
+	hot_reload: false,
+	pool_runtimes: { ov_pool: { overflow_active: false }, lat_pool: { active_svc: null } }
+});
+assert_true('v2_sticky_v4_set_defined', index(nft_v2_full, 'set sticky_main_sp_wan1_v4') >= 0);
+assert_true('v2_sticky_v4_type_srcdst', index(nft_v2_full, 'type ipv4_addr . ipv4_addr') >= 0);
+assert_true('v2_sticky_src_set_defined', index(nft_v2_full, 'set sticky_office_src_wan1_v4') >= 0);
+assert_true('v2_sticky_sliding_update', index(nft_v2_full, 'update @sticky_main_sp_wan1_v4 { ip saddr . ip daddr timeout 600s } counter goto mark_wan1') >= 0);
+assert_true('v2_pcc_jhash_rendered', index(nft_v2_full, 'jhash ip saddr . ip daddr mod 3 vmap') >= 0);
+assert_true('v2_p2p_bt_mark_rendered', index(nft_v2_full, 'ct mark & 0x40000000 != 0 counter goto pool_p2p_agg') >= 0);
+assert_true('v2_p2p_ep_rendered', index(nft_v2_full, 'ip saddr . th sport @mwan_p2p_ep_v4 counter goto pool_p2p_agg') >= 0);
+assert_true('v2_proxy_out_pin_rendered', index(nft_v2_full, 'meta mark & 0x0000ffff == 0x19a2 counter goto mark_wan1') >= 0);
+assert_true('v2_overflow_idle_only_primary', index(nft_v2_full, 'chain pool_ov_pool {\n\t\tcounter goto mark_wan1') >= 0);
+assert_true('v2_lowest_lat_picks_wan2', index(nft_v2_full, 'chain pool_lat_pool {\n\t\tcounter goto mark_wan2') >= 0);
+
+/* 11.3 Zero-wipe hot-reload when wan2 goes offline: NEVER deletes table, flushes ONLY wan2 sticky sets, rejects r_bank */
+let nft_v2_hot = nft.render_nft_ruleset(c_v2, cfg_v2, { wan1: { status: 'online', latency_ms: 15 }, wan2: { status: 'offline', latency_ms: null } }, {
+	hot_reload: true,
+	pool_runtimes: { ov_pool: { overflow_active: true } }
+});
+assert_true('v2_hot_no_delete_table', index(nft_v2_hot, 'delete table') < 0);
+assert_true('v2_hot_add_base_prerouting', index(nft_v2_hot, 'add chain inet rtl9617c_mwan prerouting { type filter hook prerouting priority mangle + 5; policy accept; }') >= 0);
+assert_true('v2_hot_flush_only_dead_wan2_sticky', index(nft_v2_hot, 'flush set inet rtl9617c_mwan sticky_main_sp_wan2_v4') >= 0);
+assert_true('v2_hot_keeps_healthy_wan1_sticky', index(nft_v2_hot, 'flush set inet rtl9617c_mwan sticky_main_sp_wan1_v4') < 0);
+assert_true('v2_rule_strict_reject_on_offline', index(nft_v2_hot, 'counter reject comment "rtl9617c-mwan:rule_reject:r_bank"') >= 0);
+
+/* 11.4 Overflow active spills to both wan1 & wan2; degraded WAN halves weight */
+let ov_active_res = nft.resolve_pool_active(c_v2.pools.ov_pool, { wan1: c_v2.services[0], wan2: c_v2.services[1] },
+	{ wan1: { status: 'online' }, wan2: { status: 'online' } }, { overflow_active: true });
+assert_eq('v2_overflow_active_2_members', length(ov_active_res), 2);
+let deg_res = nft.resolve_pool_active(c_v2.pools.p2p_agg, { wan1: c_v2.services[0], wan2: c_v2.services[1] },
+	{ wan1: { status: 'degraded', loss_pct: 30 }, wan2: { status: 'online', loss_pct: 0 } }, {});
+assert_eq('v2_degraded_weight_halved', deg_res[0].weight, 1);
+
+/* 11.5 Overflow & lowest-latency hysteresis state machines */
+let ov_s = track.evaluate_overflow_state(null, 85, 80);
+assert_true('v2_ov_1st_tick_not_active', !ov_s.state.active && !ov_s.changed);
+ov_s = track.evaluate_overflow_state(ov_s.state, 86, 80);
+assert_true('v2_ov_2nd_tick_enters_active', ov_s.state.active && ov_s.changed);
+ov_s = track.evaluate_overflow_state(ov_s.state, 75, 80); /* inside deadband (70..80) */
+assert_true('v2_ov_deadband_stays_active', ov_s.state.active && !ov_s.changed);
+ov_s = track.evaluate_overflow_state(ov_s.state, 65, 80);
+ov_s = track.evaluate_overflow_state(ov_s.state, 60, 80);
+ov_s = track.evaluate_overflow_state(ov_s.state, 55, 80);
+assert_true('v2_ov_3_low_ticks_clears', !ov_s.state.active && ov_s.changed);
+
+let ll_keep = track.evaluate_lowest_latency_choice('wan1', [
+	{ service_id: 'wan1', latency_ms: 14 },
+	{ service_id: 'wan2', latency_ms: 11 }
+], 5);
+assert_eq('v2_ll_hysteresis_holds_wan1', ll_keep.active_svc, 'wan1');
+let ll_sw = track.evaluate_lowest_latency_choice('wan1', [
+	{ service_id: 'wan1', latency_ms: 25 },
+	{ service_id: 'wan2', latency_ms: 11 }
+], 5);
+assert_eq('v2_ll_switches_to_wan2', ll_sw.active_svc, 'wan2');
+
+/* 11.6 parse_nft_telemetry_json (counters + dynamic sticky sets + TTL) */
+let sample_nft_json = sprintf('%J', {
+	nftables: [
+		{ rule: { comment: 'rtl9617c-mwan:svc:wan1', expr: [{ counter: { packets: 120, bytes: 96000 } }] } },
+		{ rule: { comment: 'rtl9617c-mwan:rule:r_bank', expr: [{ counter: { packets: 42, bytes: 8400 } }] } },
+		{ rule: { comment: 'rtl9617c-mwan:sticky:main_sp:wan1', expr: [{ counter: { packets: 88, bytes: 50000 } }] } },
+		{ rule: { comment: 'rtl9617c-mwan:p2p:bt_mark', expr: [{ counter: { packets: 300, bytes: 450000 } }] } },
+		{ set: {
+			name: 'sticky_main_sp_wan1_v4',
+			timeout: 600,
+			elem: [
+				{ elem: { val: { concat: ['192.168.1.10', '223.5.5.5'] }, timeout: 600, expires: 512 } }
+			]
+		} },
+		{ set: { name: 'mwan_p2p_ep_v4', elem: [{ elem: { val: { concat: ['192.168.1.20', 51413] } } }] } }
+	]
+});
+let nt_parsed = hw.parse_nft_telemetry_json(sample_nft_json, { include_entries: true });
+assert_true('v2_nft_tel_avail', nt_parsed.available);
+assert_eq('v2_nft_tel_svc_pkts', nt_parsed.svc_counters.wan1.packets, 120);
+assert_eq('v2_nft_tel_rule_pkts', nt_parsed.rule_counters.r_bank.packets, 42);
+assert_eq('v2_nft_tel_p2p_pkts', nt_parsed.p2p_counters.packets, 300);
+assert_eq('v2_nft_tel_sticky_total', nt_parsed.sticky_total, 1);
+assert_eq('v2_nft_tel_p2p_ep_cnt', nt_parsed.p2p_ep_count, 1);
+assert_eq('v2_nft_tel_entry_ttl', nt_parsed.sticky_entries[0].ttl, 512);
+
+/* 11.7 Route Simulator */
+let sim_fake = nft.simulate_route_decision(c_v2, cfg_v2, { wan1: { status: 'online' }, wan2: { status: 'online' } }, {}, nt_parsed.sticky_index, {
+	family: 'ipv4', src_ip: '192.168.1.10', dst_ip: '198.18.0.25', proto: 'tcp', dst_port: 443
+});
+assert_eq('v2_sim_fakeip_proxy_bypass', sim_fake.action, 'proxy_bypass');
+
+let sim_sticky = nft.simulate_route_decision(c_v2, cfg_v2, { wan1: { status: 'online' }, wan2: { status: 'online' } }, {}, nt_parsed.sticky_index, {
+	family: 'ipv4', src_ip: '192.168.1.10', dst_ip: '223.5.5.5', proto: 'tcp', dst_port: 443
+});
+assert_true('v2_sim_sticky_hit', sim_sticky.action == 'steer' && sim_sticky.sticky_hit && sim_sticky.egress.service_id == 'wan1');
+
+let sim_p2p = nft.simulate_route_decision(c_v2, cfg_v2, { wan1: { status: 'online' }, wan2: { status: 'online' } }, {}, nt_parsed.sticky_index, {
+	family: 'ipv4', src_ip: '192.168.1.10', dst_ip: '8.8.8.8', proto: 'udp', dst_port: 51413, is_p2p: true
+});
+assert_eq('v2_sim_p2p_accel_pool', sim_p2p.pool_id, 'p2p_agg');
+
+let sim_rej = nft.simulate_route_decision(c_v2, cfg_v2, { wan1: { status: 'online' }, wan2: { status: 'offline' } }, {}, {}, {
+	family: 'ipv4', src_ip: '192.168.1.50', dst_ip: '1.1.1.1', proto: 'tcp', dst_port: 443
+});
+assert_eq('v2_sim_strict_reject', sim_rej.action, 'reject');
 
 print(sprintf('test_multiwan.uc: %d passed, %d failed\n', passed, failed));
 exit(failed == 0 ? 0 : 1);

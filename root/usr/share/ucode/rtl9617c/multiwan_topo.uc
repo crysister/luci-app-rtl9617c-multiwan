@@ -4,20 +4,27 @@
 
 import { access } from 'fs';
 
-/* Disjoint ctmark/fwmark upper-mid byte [23:16], preserving qos-v2 [31:24] and mwan3/proxy [15:0]. */
+/* Disjoint ctmark/fwmark upper-mid byte [23:16], preserving qos-v2 [31:24] and transparent proxy [15:0]. */
 export const MWAN_MARK_MASK        = 0x00ff0000;
 export const MWAN_MARK_INV_MASK    = 0xff00ffff;
 export const MWAN_MARK_SHIFT       = 16;
 export const MWAN_MARK_MIN         = 1;
 export const MWAN_MARK_MAX         = 254;
+export const PROXY_MARK_MASK       = 0x0000ffff;
+export const DPI_MARK_BT           = 0x40000000;
 
-/* Routing tables 120..149 avoid iptv-v2 (108) and system tables (0, 253, 254, 255). */
+/* Routing tables 120..149 avoid iptv-v2 (108) and system tables (0, 253, 254, 255).
+ * Rule prefs 14050..15049 sit strictly AFTER transparent proxies (PassWall/Nikki 100,
+ * OpenClash 9999) and IPTV v2 (10000), and BEFORE main (32766).
+ */
 export const MWAN_TABLE_MIN        = 120;
 export const MWAN_TABLE_MAX        = 149;
-export const MWAN_RULE_MAIN_PREF   = 1050;
-export const MWAN_RULE_OIF_BASE    = 1060;
-export const MWAN_RULE_SRC_BASE    = 1080;
-export const MWAN_RULE_PREF_BASE   = 1100;
+export const MWAN_RULE_MAIN_PREF   = 14050;
+export const MWAN_RULE_OIF_BASE    = 14060;
+export const MWAN_RULE_SRC_BASE    = 14080;
+export const MWAN_RULE_PREF_BASE   = 15000;
+export const MWAN_LEGACY_RULE_MIN  = 1050;
+export const MWAN_LEGACY_RULE_MAX  = 1150;
 export const MWAN_MAIN_ROUTE_PROTO = 96;
 export const IPTV_V2_RESERVED_TBL  = 108;
 export const IPTV_DEFAULT_REQOPTS  = '1 3 6 15 28 33 121 249';
@@ -35,6 +42,7 @@ export const STATE_DIR             = '/var/run/rtl9617c-multiwan';
 export const BACKUP_DIR            = '/etc/rtl9617c-multiwan';
 export const SNAPSHOT_PATH         = '/etc/rtl9617c-multiwan/snapshot.json';
 export const TRACKD_STATE_PATH     = '/var/run/rtl9617c-multiwan/state.json';
+export const TELEMETRY_PATH        = '/var/run/rtl9617c-multiwan/telemetry.json';
 /* Standalone table inet rtl9617c_mwan MUST live outside /etc/nftables.d/ because fw4
  * includes /etc/nftables.d/*.nft inside `table inet fw4 { ... }`.
  */
@@ -44,9 +52,36 @@ export const LEGACY_NFT_PATH       = '/etc/nftables.d/80-rtl9617c-multiwan.nft';
 export const VALID_SVC_TYPES       = ['internet', 'iptv', 'voip', 'other'];
 export const VALID_SVC_MODES       = ['bridge', 'pppoe', 'dhcp', 'static', 'iptv_v2'];
 export const VALID_CLIENTID_MODES  = ['auto', 'clone_mac', 'hardware', 'custom', 'none'];
-export const VALID_POOL_POLICIES   = ['failover', 'balanced'];
+export const VALID_POOL_POLICIES   = ['src_dst_sticky', 'src_sticky', 'pcc_src_dst', 'per_conn', 'overflow', 'failover', 'lowest_latency', 'balanced'];
+export const VALID_OVERFLOW_DIRS   = ['any', 'rx', 'tx'];
+export const VALID_ON_OFFLINE      = ['fallback', 'reject'];
 export const VALID_RULE_FAMILIES   = ['ipv4', 'ipv6', 'both'];
 export const VALID_RULE_PROTOS     = ['any', 'tcp', 'udp', 'tcpudp', 'icmp'];
+
+export function normalize_pool_policy(p) {
+	return (p == 'balanced') ? 'per_conn' : (p || 'failover');
+}
+
+export function is_sticky_pool_policy(p) {
+	let np = normalize_pool_policy(p);
+	return np == 'src_dst_sticky' || np == 'src_sticky';
+}
+
+export function valid_fwmark_val(val) {
+	let s = trim('' + (val ?? ''));
+	if (s == '')
+		return '';
+	let n = null;
+	if (match(s, /^0[xX][0-9a-fA-F]{1,8}$/))
+		n = hex(substr(s, 2));
+	else if (match(s, /^[0-9]{1,10}$/))
+		n = int(s);
+	else
+		return null;
+	if (n == null || n <= 0 || n > 0x0000ffff)
+		return null;
+	return sprintf('0x%x', n);
+}
 
 export function as_list(v) {
 	if (type(v) == 'array')
@@ -510,7 +545,13 @@ export function load_config(u) {
 			flush_hw_on_failover: true,
 			recover_failback: true,
 			allow_lan_lockout: false,
-			default_pool: ''
+			default_pool: '',
+			telemetry_interval: 2,
+			proxy_compat: true,
+			proxy_outbound_mark: '',
+			proxy_outbound_target: '',
+			p2p_accel_enabled: false,
+			p2p_accel_pool: ''
 		},
 		services: [],
 		port_binds: [],
@@ -534,6 +575,12 @@ export function load_config(u) {
 	cfg.global.recover_failback = is_truthy(g.recover_failback ?? '1');
 	cfg.global.allow_lan_lockout = is_truthy(g.allow_lan_lockout ?? '0');
 	cfg.global.default_pool = trim('' + (g.default_pool || ''));
+	cfg.global.telemetry_interval = clamp_int(g.telemetry_interval, 1, 10, 2);
+	cfg.global.proxy_compat = is_truthy(g.proxy_compat ?? '1');
+	cfg.global.proxy_outbound_mark = trim('' + (g.proxy_outbound_mark ?? ''));
+	cfg.global.proxy_outbound_target = trim('' + (g.proxy_outbound_target ?? ''));
+	cfg.global.p2p_accel_enabled = is_truthy(g.p2p_accel_enabled ?? '0');
+	cfg.global.p2p_accel_pool = trim('' + (g.p2p_accel_pool ?? ''));
 
 	u.foreach('rtl9617c_multiwan', 'service', function(s) {
 		let stype = s.type || 'internet';
@@ -570,6 +617,10 @@ export function load_config(u) {
 			mark_id: trim('' + (s.mark_id ?? '')),
 			weight: clamp_int(s.weight, 1, 100, 1),
 			priority: clamp_int(s.priority, 1, 1000, 10),
+			down_mbps: clamp_int(s.down_mbps, 0, 100000, 0),
+			up_mbps: clamp_int(s.up_mbps, 0, 100000, 0),
+			degraded_loss_pct: clamp_int(s.degraded_loss_pct, 1, 100, 20),
+			degraded_latency_ms: clamp_int(s.degraded_latency_ms, 0, 5000, 150),
 			isolate: is_truthy(s.isolate ?? '1'),
 			probe_enabled: is_truthy(s.probe_enabled ?? (is_intranet ? '0' : '1')),
 			probe_method: s.probe_method || 'ping',
@@ -594,7 +645,11 @@ export function load_config(u) {
 			name: trim('' + (s.name || s['.name'])),
 			policy: s.policy || 'failover',
 			members: as_list(s.member),
-			fallback: s.fallback || 'default'
+			fallback: s.fallback || 'default',
+			sticky_timeout: clamp_int(s.sticky_timeout, 30, 86400, 600),
+			overflow_pct: clamp_int(s.overflow_pct, 30, 98, 80),
+			overflow_dir: (index(VALID_OVERFLOW_DIRS, s.overflow_dir || 'any') >= 0) ? (s.overflow_dir || 'any') : 'any',
+			latency_hysteresis_ms: clamp_int(s.latency_hysteresis_ms, 1, 500, 5)
 		});
 	});
 
@@ -611,8 +666,10 @@ export function load_config(u) {
 			dst_port: trim('' + (s.dst_port ?? '')),
 			dst_ip: trim('' + (s.dst_ip ?? '')),
 			dst_ipset: trim('' + (s.dst_ipset ?? '')),
+			match_p2p: is_truthy(s.match_p2p ?? '0'),
 			target: trim('' + (s.target ?? '')),
-			sticky: is_truthy(s.sticky ?? '1')
+			sticky: is_truthy(s.sticky ?? '1'),
+			on_offline: (index(VALID_ON_OFFLINE, s.on_offline || 'fallback') >= 0) ? (s.on_offline || 'fallback') : 'fallback'
 		});
 	});
 
@@ -872,6 +929,10 @@ export function compile_topology(raw_cfg, raw_env) {
 			mark_id: mark_id,
 			weight: clamp_int(raw_s.weight, 1, 100, 1),
 			priority: clamp_int(raw_s.priority, 1, 1000, 10),
+			down_mbps: clamp_int(raw_s.down_mbps, 0, 100000, 0),
+			up_mbps: clamp_int(raw_s.up_mbps, 0, 100000, 0),
+			degraded_loss_pct: clamp_int(raw_s.degraded_loss_pct, 1, 100, 20),
+			degraded_latency_ms: clamp_int(raw_s.degraded_latency_ms, 0, 5000, 150),
 			isolate: is_truthy(raw_s.isolate ?? '1'),
 			probe_enabled: probe_enabled,
 			probe_method: raw_s.probe_method || 'ping',
@@ -1568,14 +1629,36 @@ export function compile_topology(raw_cfg, raw_env) {
 				weight: clamp_int(parts[2] ?? msvc.weight, 1, 100, 1)
 			});
 		}
+		let eff_policy = normalize_pool_policy(p.policy);
+		let odir = (index(VALID_OVERFLOW_DIRS, p.overflow_dir || 'any') >= 0) ? (p.overflow_dir || 'any') : 'any';
 		pool_by_id[pid] = {
 			id: pid,
 			enabled: is_truthy(p.enabled ?? '1'),
 			name: trim('' + (p.name || pid)),
-			policy: p.policy,
+			policy: eff_policy,
+			raw_policy: p.policy,
 			members: parsed_members,
-			fallback: p.fallback || 'default'
+			fallback: p.fallback || 'default',
+			sticky_timeout: clamp_int(p.sticky_timeout, 30, 86400, 600),
+			overflow_pct: clamp_int(p.overflow_pct, 30, 98, 80),
+			overflow_dir: odir,
+			latency_hysteresis_ms: clamp_int(p.latency_hysteresis_ms, 1, 500, 5)
 		};
+		if (eff_policy == 'overflow') {
+			let any_bw = false;
+			for (let pm in parsed_members) {
+				let ms = svc_by_id[pm.service_id];
+				if (ms && ((ms.down_mbps || 0) > 0 || (ms.up_mbps || 0) > 0))
+					any_bw = true;
+			}
+			if (!any_bw) {
+				push(warnings, {
+					code: 'OVERFLOW_NO_BANDWIDTH',
+					pool: pid,
+					message: sprintf('Pool %s uses Bandwidth Overflow mode but member services have down_mbps/up_mbps=0; configure nominal line speeds in Services so overflow threshold (%d%%) can trigger', pid, pool_by_id[pid].overflow_pct)
+				});
+			}
+		}
 	}
 
 	let ipset_by_id = {};
@@ -1657,6 +1740,34 @@ export function compile_topology(raw_cfg, raw_env) {
 			else if (!tsvc.defaultroute)
 				push(warnings, { code: 'RULE_TARGET_NO_POLICY_TABLE', rule: rid, service: tgt, message: sprintf('Rule %s targets intranet service %s (defaultroute=0); enable Default Route / Policy Table on %s if you want to steer traffic to its gateway', rid, tgt, tgt) });
 		}
+	}
+
+	/* Validate optional P2P acceleration pool and transparent-proxy outbound pinning. */
+	if (is_truthy(g.p2p_accel_enabled ?? '0')) {
+		let p2p_pid = trim('' + (g.p2p_accel_pool || ''));
+		if (p2p_pid == '' || !exists(pool_by_id, p2p_pid) || !pool_by_id[p2p_pid].enabled) {
+			push(warnings, {
+				code: 'P2P_POOL_MISSING',
+				message: 'P2P / multi-thread acceleration is enabled, but p2p_accel_pool is unset or disabled; select an enabled per-connection aggregation pool'
+			});
+		}
+	}
+	let raw_pmark = trim('' + (g.proxy_outbound_mark ?? ''));
+	if (raw_pmark != '') {
+		let pm_ok = valid_fwmark_val(raw_pmark);
+		if (!pm_ok) {
+			push(errors, {
+				code: 'BAD_PROXY_MARK',
+				message: sprintf('proxy_outbound_mark (%s) must be a valid lower-16-bit mark (1..0xffff, e.g. 0x19a2 or 6666)', raw_pmark)
+			});
+		}
+	}
+	let raw_ptgt = trim('' + (g.proxy_outbound_target ?? ''));
+	if (raw_ptgt != '' && (!exists(svc_by_id, raw_ptgt) || !is_route_mode(svc_by_id[raw_ptgt].mode))) {
+		push(warnings, {
+			code: 'BAD_PROXY_TARGET',
+			message: sprintf('proxy_outbound_target (%s) is not a routed WAN service', raw_ptgt)
+		});
 	}
 
 	/* Warn if global.default_pool references a deleted/unknown pool or enabled pools are completely unused. */

@@ -859,3 +859,477 @@ msgstr "使用运营商下发 DNS"
 msgid "Open IPTV v2"
 msgstr "打开 IPTV v2"
 
+
+msgid "1. Multi-WAN Pools & Smart Session Persistence"
+msgstr "1. 多线策略池与智能会话保持"
+
+msgid "2. P2P / Multi-Thread Aggregation Synergy"
+msgstr "2. P2P / 多线程下载聚合加速协同"
+
+msgid "3. Explicit Policy Steering Rules (Highest Priority)"
+msgstr "3. 显式分流策略规则（最高优先级）"
+
+msgid "4. ISP & Custom CIDR IP-Sets"
+msgstr "4. 运营商与自定义 CIDR 地址集"
+
+msgid "Active pool"
+msgstr "当前加速池"
+
+msgid "Active-standby failover strictly ordered by priority (lowest priority number wins)."
+msgstr "严格按优先级主备故障转移（优先级数值越小越优先）。"
+
+msgid "Actual"
+msgstr "实际"
+
+msgid "Actual Traffic Share"
+msgstr "实际流量占比"
+
+msgid "Add routed WAN services to view distribution balance."
+msgstr "请先添加路由模式 WAN 业务以查看分流均衡状态。"
+
+msgid "Address / Table"
+msgstr "地址 / 路由表"
+
+msgid "Aggregate"
+msgstr "聚合总计"
+
+msgid "Aggregate Total"
+msgstr "聚合总吞吐"
+
+msgid "Aggregate WAN Throughput"
+msgstr "多线聚合实时吞吐"
+
+msgid "All Pools"
+msgstr "全部策略池"
+
+msgid "Any (Src-Only)"
+msgstr "任意目标（按源 IP 保持）"
+
+msgid "Any LAN Port"
+msgstr "任意 LAN 网口"
+
+msgid "Bandwidth Overflow (Primary-First)"
+msgstr "带宽阈值溢出分流（主线优先）"
+
+msgid "Blocking (WAN Offline)"
+msgstr "严控阻断中（目标线离线）"
+
+msgid "By Connections"
+msgstr "按连接计数"
+
+msgid "Cleared dynamic session persistence entries."
+msgstr "已清空动态智能会话保持表。"
+
+msgid "Click to inspect"
+msgstr "点击透视详情"
+
+msgid "Click to inspect active Smart Session Persistence entries"
+msgstr "点击透视当前活跃的智能会话保持映射表"
+
+msgid "Collecting live 2-second samples... Chart populates automatically once Multi-WAN traffic flows."
+msgstr "正在采集 2 秒粒度实时流量样本……启用多线并产生流量后将自动绘制曲线。"
+
+msgid "Combine dynamic sliding-timeout Session Persistence, PCC hash, Bandwidth Overflow, P2P aggregation, and explicit no-leak rules with 0% CPU FE hardware offload."
+msgstr "自由组合动态滑动超时智能会话保持、ROS PCC 哈希、带宽满载溢出、P2P 多线聚合与断线严控规则，全程保持 0% CPU FE 硬件卸载。"
+
+msgid "Compat Disabled"
+msgstr "兼容护栏已关闭"
+
+msgid "Configure at least one routed WAN service to render the steering pipeline."
+msgstr "请至少配置一条路由模式 WAN 业务以展示实时分流拓扑。"
+
+msgid "Configured Weight Share"
+msgstr "设定权重占比"
+
+msgid "Configured Weight vs Actual Share"
+msgstr "设定权重 vs 实际分流占比"
+
+msgid "Continuously steers traffic to the healthy WAN with the lowest EWMA latency (with hysteresis anti-flapping)."
+msgstr "持续将流量导向平滑延迟最低的健康线路（内置迟滞防抖避免频繁抖动切换）。"
+
+msgid "Dashboard Telemetry Interval (seconds)"
+msgstr "看板实时采样周期（秒）"
+
+msgid "Degraded Latency Threshold (ms, 0=off)"
+msgstr "亚健康高延迟降权阈值（ms，0=关闭）"
+
+msgid "Degraded Loss Threshold (%)"
+msgstr "亚健康丢包降权阈值（%）"
+
+msgid "Destination IP"
+msgstr "目标 IP"
+
+msgid "Destination IP or Hostname"
+msgstr "目标 IP 或域名"
+
+msgid "Destination Port"
+msgstr "目标端口"
+
+msgid "Direct Metric"
+msgstr "主表跃点直出"
+
+msgid "Disabled — enable in Policy & Load Balancing"
+msgstr "未开启 — 可在「分流策略」页一键启用"
+
+msgid "Downlink (RX) Only"
+msgstr "仅监测下行（RX）"
+
+msgid "Downlink RX"
+msgstr "下行 RX"
+
+msgid "Egress WAN: "
+msgstr "命中出口线路："
+
+msgid "Either Downlink or Uplink"
+msgstr "下行或上行任一超标即溢出"
+
+msgid "Enable P2P / Multi-Thread Acceleration (DPI BT Mark + P2P Endpoints)"
+msgstr "启用 P2P / 多线程下载聚合加速（自动豁免会话保持，命中 DPI BT 标记与 P2P 端点）"
+
+msgid "FE Hardware Offload (0% CPU)"
+msgstr "FE 硬件加速流（0% CPU）"
+
+msgid "Fallback to next rule / default pool"
+msgstr "自动回退至后续规则 / 默认策略池"
+
+msgid "Filter by Src/Dst IP or WAN..."
+msgstr "按源/目 IP 或线路过滤……"
+
+msgid "Flush Persistence Table"
+msgstr "清空会话保持表"
+
+msgid "Follow Main Table (Default)"
+msgstr "跟随主路由表（默认）"
+
+msgid "Health & Telemetry Daemon (trackd)"
+msgstr "健康探测与遥测守护（trackd）"
+
+msgid "Hit rate"
+msgstr "保持命中率"
+
+msgid "ID / Speed"
+msgstr "标识 / 带宽"
+
+msgid "Keep daily web/banking/gaming traffic rock-solid on a Smart Session Persistence pool while automatically bypassing persistence for DPI-identified BT/P2P swarms into a Per-Connection Aggregation pool."
+msgstr "日常网页、网银与游戏走「智能会话保持」池确保零掉线，同时将 DPI 识别出的 BT/P2P 流量自动免保持送入逐连接聚合池跑满多条宽带。"
+
+msgid "LAN Clients & Rules"
+msgstr "LAN 终端与策略规则"
+
+msgid "Last telemetry"
+msgstr "最近遥测"
+
+msgid "Latency Hysteresis (ms)"
+msgstr "延迟切换防抖迟滞（ms）"
+
+msgid "Latency RTT"
+msgstr "延迟 RTT"
+
+msgid "Live Rate / Util"
+msgstr "实时速率 / 利用率"
+
+msgid "Live Total"
+msgstr "实时总速率"
+
+msgid "Live Traffic Steering Topology"
+msgstr "实时分流拓扑流向图"
+
+msgid "Loading active Smart Session Persistence table..."
+msgstr "正在加载活跃智能会话保持表……"
+
+msgid "Local / Private Bypass — Routed via Main Table"
+msgstr "本地 / 私网直通跳过 — 走主路由表"
+
+msgid "Lowest Latency First"
+msgstr "最低延迟优先（游戏/实时）"
+
+msgid "Main Routing Table"
+msgstr "主路由表"
+
+msgid "Main Table"
+msgstr "回落主表"
+
+msgid "Manage Rules"
+msgstr "管理策略规则"
+
+msgid "Match Criteria"
+msgstr "匹配条件"
+
+msgid "Match P2P / BT Only"
+msgstr "仅匹配 P2P / BT 流量"
+
+msgid "Matched Packets"
+msgstr "命中包数"
+
+msgid "Matched Traffic"
+msgstr "命中流量"
+
+msgid "Move Down"
+msgstr "下移"
+
+msgid "Move Up"
+msgstr "上移"
+
+msgid "Multi-WAN Pools, P2P Aggregation & Steering Rules"
+msgstr "多线策略池、P2P 聚合与分流规则"
+
+msgid "Multi-WAN Visual Dashboard & Hardware Cockpit"
+msgstr "多线分流可视化看板与硬件加速驾驶舱"
+
+msgid "No IP-Sets defined yet. Add ISP CIDR blocks (e.g. China Telecom / Unicom / Mobile) for destination-based steering."
+msgstr "尚未定义地址集。可添加运营商 CIDR 网段（如电信/联通/移动）实现目标地址分流。"
+
+msgid "No active session persistence entries matched."
+msgstr "当前没有匹配的活跃智能会话保持条目。"
+
+msgid "No policy steering rules defined. All traffic follows the Default Multi-WAN Pool or main routing table."
+msgstr "尚未定义显式分流规则。所有流量将直接走默认多线策略池或主路由表。"
+
+msgid "No pools configured yet. Add a Smart Session Persistence or P2P Aggregation pool."
+msgstr "尚未配置策略池。建议新建「智能会话保持」池作为默认主力池，或新建「逐连接权重」池用于 P2P 聚合。"
+
+msgid "No routed WAN services with Default Route enabled found. Add WAN services first."
+msgstr "未找到启用默认路由的 WAN 业务，请先在「业务与网口绑定」页添加宽带。"
+
+msgid "No steering rules configured yet. All traffic follows the Default Multi-WAN Pool."
+msgstr "暂无显式分流规则，当前流量全部遵循默认多线策略池。"
+
+msgid "Nominal Downlink (Mbps, for Overflow/Dashboard)"
+msgstr "标称下行带宽（Mbps，用于溢出分流与看板利用率）"
+
+msgid "Nominal Uplink (Mbps, for Overflow/Dashboard)"
+msgstr "标称上行带宽（Mbps，用于溢出分流与看板利用率）"
+
+msgid "None Detected"
+msgstr "未检测到"
+
+msgid "On Offline"
+msgstr "断线策略"
+
+msgid "On Target WAN Offline"
+msgstr "目标线路离线时动作"
+
+msgid "Online WANs"
+msgstr "在线宽带"
+
+msgid "Orchestrator, Telemetry & Transparent Proxy Parameters"
+msgstr "总控、实时遥测与透明代理协同参数"
+
+msgid "Order"
+msgstr "顺序"
+
+msgid "Overflow Direction"
+msgstr "溢出监测方向"
+
+msgid "Overflow Threshold"
+msgstr "溢出阈值线"
+
+msgid "Overflow Trigger Utilization (%)"
+msgstr "溢出触发带宽利用率（%）"
+
+msgid "P2P / Multi-Thread"
+msgstr "P2P / 多线程聚合"
+
+msgid "P2P / Multi-Thread Aggregation"
+msgstr "P2P / 多线程聚合加速"
+
+msgid "P2P acceleration settings saved. Click Apply Now to activate."
+msgstr "P2P 聚合加速配置已保存，请点击「立即应用」生效。"
+
+msgid "PCC Stateless Hash (Src+Dst IP)"
+msgstr "ROS PCC 无状态哈希（源+目 IP）"
+
+msgid "PON & IPTV v2 Coordination"
+msgstr "光口与 IPTV v2 协同"
+
+msgid "Per-Connection Weighted (P2P Aggregation)"
+msgstr "逐连接权重轮询（P2P/多线程满速聚合）"
+
+msgid "Per-Flow ctmark"
+msgstr "单连接 ctmark 保持"
+
+msgid "Pinned WAN"
+msgstr "保持出口线路"
+
+msgid "Pins all traffic from a LAN client IP to one WAN for maximum stability (ideal for offices and sensitive sessions)."
+msgstr "将同一内网设备的全部外网流量保持在同一条宽带，稳定性最高（适合办公电脑与敏感业务）。"
+
+msgid "Pins each (Client IP -> Target IP) to one WAN with sliding timeout renewal (no login/banking drops), while spreading distinct servers & P2P peers across all WANs with zero global rehash on failover."
+msgstr "将每个「内网设备 → 目标 IP」保持在同一条宽带并自动滑动续期（网银/登录/游戏零掉线），同时访问不同服务器与 P2P 节点自动跨线分担；单线离线时健康线路零重洗。"
+
+msgid "Policy / Tuning"
+msgstr "分流算法 / 参数"
+
+msgid "Policy Rule Hit Leaderboard"
+msgstr "分流规则实时命中榜"
+
+msgid "Pool WAN Members, Priority & Weight Ratio"
+msgstr "策略池成员线路、优先级与分流比例"
+
+msgid "Preview Ruleset"
+msgstr "预览规则集"
+
+msgid "Primary Balanced Pool"
+msgstr "主力智能会话保持池"
+
+msgid "Priority"
+msgstr "优先级"
+
+msgid "Protected (mangle+5 / pref 15000)"
+msgstr "已保护（mangle+5 / pref 15000）"
+
+msgid "Proxy Outbound Fwmark (Optional Pin)"
+msgstr "透明代理出站标记（可选锁定，如 0x19a2 / 6666）"
+
+msgid "Proxy Outbound Target WAN"
+msgstr "透明代理节点出站锁定线路"
+
+msgid "REJECTED (Strict No-Leak / All Offline)"
+msgstr "已阻断（严控不串线 / 成员全部离线）"
+
+msgid "RTL9617C Ecosystem & Transparent Proxy Synergy"
+msgstr "RTL9617C 生态与透明代理协同状态"
+
+msgid "Real-Time Multi-WAN Throughput & Latency (2m)"
+msgstr "多线实时吞吐与延迟趋势（近 2 分钟）"
+
+msgid "Real-time multi-line throughput, smart session persistence, P2P aggregation, transparent-proxy harmony, and 0% CPU FE hardware offload."
+msgstr "实时多线速率监控、智能会话保持、P2P 满速聚合、透明代理零冲突协同与 0% CPU FE 硬件转发。"
+
+msgid "Recent Failover, Overflow & Probe Events"
+msgstr "最近切换、溢出与探测事件日志"
+
+msgid "Refresh"
+msgstr "刷新"
+
+msgid "Reject"
+msgstr "阻断"
+
+msgid "Remaining TTL"
+msgstr "剩余有效期"
+
+msgid "Reset Counters"
+msgstr "清零计数"
+
+msgid "Route & Steering Simulator"
+msgstr "路由与分流策略仿真诊断器"
+
+msgid "Route Simulator"
+msgstr "路由仿真诊断"
+
+msgid "Routed via Main Routing Table Metric"
+msgstr "未命中策略，按主路由表跃点转发"
+
+msgid "RouterOS-style stateless jhash(src_ip, dst_ip): zero memory footprint for ultra-high concurrency."
+msgstr "RouterOS 同款无状态 jhash(源+目 IP) 哈希分流：零内存占用，适合极高并发场景。"
+
+msgid "Rule counters reset."
+msgstr "分流规则计数器已清零。"
+
+msgid "Save P2P Synergy"
+msgstr "保存 P2P 协同"
+
+msgid "Select P2P Aggregation Pool..."
+msgstr "选择 P2P 聚合目标池……"
+
+msgid "Select at least one WAN member for this pool."
+msgstr "请至少为策略池勾选一条宽带成员。"
+
+msgid "Session Persistence HIT"
+msgstr "命中智能会话保持"
+
+msgid "Session Persistence Table"
+msgstr "透视会话保持表"
+
+msgid "Session Persistence Timeout (s)"
+msgstr "会话保持滑动超时（秒）"
+
+msgid "Share"
+msgstr "占比"
+
+msgid "Simulate P2P / BT Traffic"
+msgstr "模拟 P2P / BT 流量"
+
+msgid "Simulate Route"
+msgstr "开始仿真诊断"
+
+msgid "Simulating prerouting policy evaluation..."
+msgstr "正在模拟内核 prerouting 裁决链路……"
+
+msgid "Simulation failed"
+msgstr "仿真诊断失败"
+
+msgid "Skips lower-16-bit proxy marks, TUN interfaces, and Fake-IP 198.18.0.0/15"
+msgstr "自动放行低 16 位代理标记、TUN 虚拟口与 Fake-IP 198.18.0.0/15"
+
+msgid "Smart Session Persistence"
+msgstr "智能会话保持"
+
+msgid "Smart Session Persistence & Policy Steering"
+msgstr "智能会话保持与多线策略分流"
+
+msgid "Smart Session Persistence (Src IP)"
+msgstr "智能会话保持（源 IP）"
+
+msgid "Smart Session Persistence (Src+Dst IP)"
+msgstr "智能会话保持（源+目 IP）"
+
+msgid "Smart Session Persistence (Src+Dst IP) — Recommended"
+msgstr "智能会话保持（源+目 IP · 推荐主力）"
+
+msgid "Smart Session Persistence Inspector"
+msgstr "智能会话保持表透视"
+
+msgid "Source IP"
+msgstr "源 IP"
+
+msgid "Status"
+msgstr "状态"
+
+msgid "Strict Reject"
+msgstr "严控阻断"
+
+msgid "Strict Reject (Kill-Switch: never leak to other WAN)"
+msgstr "严控阻断（绝不串线到其他宽带）"
+
+msgid "TTL"
+msgstr "超时"
+
+msgid "Table 108 reserved for IPTV v2; Multi-WAN uses 120-149"
+msgstr "路由表 108 预留给 IPTV v2；多线总控使用 120-149"
+
+msgid "Total Rate"
+msgstr "总吞吐"
+
+msgid "Tracked P2P endpoints"
+msgstr "已追踪 P2P 端点"
+
+msgid "Transparent Proxy Fake-IP Bypass — Handed to Proxy"
+msgstr "透明代理 Fake-IP 直通跳过 — 交由代理处理"
+
+msgid "Transparent Proxy Zero-Conflict"
+msgstr "透明代理零冲突护栏"
+
+msgid "Transparent Proxy Zero-Conflict Mode (mangle+5, skip lower-16-bit proxy marks, TUN, Fake-IP 198.18.0.0/15)"
+msgstr "透明代理零冲突模式（mangle+5 让路、跳过低 16 位代理标记、TUN 口与 Fake-IP 198.18.0.0/15）"
+
+msgid "Uplink (TX) Only"
+msgstr "仅监测上行（TX）"
+
+msgid "Uplink TX"
+msgstr "上行 TX"
+
+msgid "Uses the lowest-priority primary WAN until utilization reaches the threshold, then smoothly spills new flows to secondary WANs."
+msgstr "平时优先走主线，当主线带宽利用率持续达到阈值时自动将新连接溢出到副线，回落后平滑切回。"
+
+msgid "WAN Service"
+msgstr "宽带业务"
+
+msgid "Weight"
+msgstr "权重"
+
+msgid "Weighted round-robin per new connection: maximizes multi-WAN bandwidth aggregation for P2P, BT/PT, and multi-thread downloads."
+msgstr "按每条新连接权重轮询：可让 P2P、BT/PT 与多线程下载（IDM/迅雷/测速）跑满全部宽带叠加。"
+
+msgid "active rules"
+msgstr "条生效规则"

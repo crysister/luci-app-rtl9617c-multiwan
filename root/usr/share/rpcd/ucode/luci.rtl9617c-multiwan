@@ -124,8 +124,13 @@ function build_status(u) {
 			ipv6: (nif && nif.ipv6 != '') ? nif.ipv6 : (nif6 ? nif6.ipv6 : ''),
 			gateway4: nif ? nif.gateway4 : '',
 			uptime: nif ? nif.uptime : 0,
+			down_mbps: s.down_mbps || 0,
+			up_mbps: s.up_mbps || 0,
+			weight: s.weight || 1,
+			priority: s.priority || 10,
 			health: trk ? trk.status : (nif && nif.up ? 'online' : 'unknown'),
 			latency_ms: trk ? trk.latency_ms : null,
+			ewma_latency_ms: trk ? trk.ewma_latency_ms : null,
 			loss_pct: trk ? trk.loss_pct : null,
 			fail_streak: trk ? trk.fail_streak : 0
 		});
@@ -146,17 +151,137 @@ function build_status(u) {
 		fe: fe_tel,
 		pon: pon_tel,
 		qos_synergy: qos_syn,
+		proxy_compat: hw.detect_transparent_proxies(),
 		iptv_v2: iptv_info,
 		macvlan_hw_offload: mv_hw,
 		trackd: {
 			running: !!trackd.running,
 			updated: trackd.updated || 0,
+			pools: trackd.pools || {},
 			events: trackd.events || []
 		},
 		services: service_states,
 		has_snapshot: has_snapshot,
 		has_conntrack: !!access('/usr/sbin/conntrack', 'x'),
 		has_kmod_macvlan: env.has_kmod_macvlan
+	};
+}
+
+function resolve_sim_dst(raw_dst, fam) {
+	let s = trim('' + (raw_dst ?? ''));
+	if (s == '')
+		return { ip: '', resolved_from: null };
+	if (fam == 'ipv6' && topo.valid_ipv6(s))
+		return { ip: s, resolved_from: null };
+	if (fam != 'ipv6' && topo.valid_ipv4(s))
+		return { ip: s, resolved_from: null };
+	/* Safely resolve a valid hostname via nslookup without shell injection. */
+	if (match(s, /^[a-zA-Z0-9][a-zA-Z0-9.-]{0,126}[a-zA-Z0-9]$/)) {
+		let p = popen(sprintf('nslookup %s 2>/dev/null', "'" + s + "'"), 'r');
+		if (p) {
+			let out = p.read('all') || '';
+			p.close();
+			let seen_name = false;
+			for (let line in split(out, '\n')) {
+				if (index(line, 'Name:') >= 0) {
+					seen_name = true;
+					continue;
+				}
+				if (!seen_name)
+					continue;
+				let m4 = match(line, /Address[^:]*:[ \t]*([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+)/);
+				if (fam != 'ipv6' && m4 && topo.valid_ipv4(m4[1]))
+					return { ip: m4[1], resolved_from: s };
+				let m6 = match(line, /Address[^:]*:[ \t]*([0-9a-fA-F:]+:[0-9a-fA-F:]+)/);
+				if (fam == 'ipv6' && m6 && topo.valid_ipv6(m6[1]))
+					return { ip: m6[1], resolved_from: s };
+			}
+		}
+	}
+	return { ip: s, resolved_from: null };
+}
+
+function build_telemetry_fallback(u) {
+	let cfg = topo.load_config(u);
+	let compiled = topo.compile_topology(cfg, {
+		present_ports: topo.present_lan_ports(),
+		iptv_v2: topo.inspect_iptv_v2(u),
+		qos_v2: topo.inspect_qos_v2(u)
+	});
+	let netifd = hw.read_netifd_interfaces();
+	let trk = hw.read_trackd_state();
+	let fe = hw.read_fe_telemetry();
+	let nft_tel = hw.read_nft_telemetry({ include_entries: false });
+	let wans = {};
+	let online = 0, total = 0, down_sum = 0, up_sum = 0;
+
+	for (let s in (compiled.services || [])) {
+		if (!s.enabled || !topo.is_route_mode(s.mode))
+			continue;
+		let meta = compiled.service_meta[s.id] || {};
+		let nif = meta.iface ? netifd[meta.iface] : null;
+		let l3_dev = (nif && nif.l3_device) || (nif && nif.device) || meta.l3_device || meta.device || '';
+		let bc = hw.read_iface_bytes(l3_dev);
+		let wst = (trk.wans && trk.wans[s.id]) ? trk.wans[s.id] : { status: (nif && nif.up) ? 'online' : 'offline', latency_ms: null, loss_pct: 0 };
+		total++;
+		if (wst.status != 'offline' && nif && nif.up)
+			online++;
+		down_sum += (s.down_mbps || 0);
+		up_sum += (s.up_mbps || 0);
+		wans[s.id] = {
+			id: s.id,
+			name: s.name,
+			device: l3_dev,
+			status: wst.status,
+			up: !!(nif && nif.up),
+			rx_bps: 0,
+			tx_bps: 0,
+			rx_bytes: bc ? bc.rx_bytes : 0,
+			tx_bytes: bc ? bc.tx_bytes : 0,
+			down_mbps: s.down_mbps || 0,
+			up_mbps: s.up_mbps || 0,
+			rx_util_pct: null,
+			tx_util_pct: null,
+			latency_ms: wst.latency_ms,
+			ewma_latency_ms: wst.ewma_latency_ms,
+			loss_pct: wst.loss_pct || 0,
+			hw_flows: ((fe.flows && fe.flows.by_out && fe.flows.by_out[l3_dev]) || 0) +
+				((fe.flows && fe.flows.by_in && fe.flows.by_in[l3_dev]) || 0)
+		};
+	}
+
+	return {
+		ok: true,
+		running: !!trk.running,
+		updated: time(),
+		interval: cfg.global.telemetry_interval || 2,
+		summary: {
+			total_rx_bps: 0,
+			total_tx_bps: 0,
+			total_down_mbps: down_sum,
+			total_up_mbps: up_sum,
+			online_wans: online,
+			total_wans: total,
+			fe_flows_total: (fe.flows && fe.flows.total) || 0,
+			fe_flows_v4: (fe.flows && fe.flows.ipv4) || 0,
+			fe_flows_v6: (fe.flows && fe.flows.ipv6) || 0,
+			sticky_total: nft_tel.sticky_total || 0,
+			p2p_packets: nft_tel.p2p_counters ? nft_tel.p2p_counters.packets : 0,
+			p2p_bytes: nft_tel.p2p_counters ? nft_tel.p2p_counters.bytes : 0,
+			p2p_ep_count: nft_tel.p2p_ep_count || 0
+		},
+		wans: wans,
+		pools: trk.pools || {},
+		nft: {
+			available: nft_tel.available,
+			svc_counters: nft_tel.svc_counters,
+			rule_counters: nft_tel.rule_counters,
+			sticky_hits: nft_tel.sticky_hits,
+			pool_picks: nft_tel.pool_picks,
+			sticky_counts: nft_tel.sticky_counts,
+			proxy_out_counters: nft_tel.proxy_out_counters
+		},
+		history: []
 	};
 }
 
@@ -182,6 +307,77 @@ return {
 			}
 		},
 
+		telemetry: {
+			call: function() {
+				let st = hw.read_telemetry_state();
+				if (st && st.ok && (time() - (st.updated || 0)) <= 15)
+					return st;
+				let u = cursor();
+				return build_telemetry_fallback(u);
+			}
+		},
+
+		list_sticky: {
+			args: { pool_id: '', limit: 200 },
+			call: function(req) {
+				let pid = trim('' + (req.args.pool_id ?? ''));
+				if (pid != '' && !topo.valid_id(pid))
+					return { ok: false, error: 'Invalid pool ID' };
+				let lim = topo.clamp_int(req.args.limit, 1, 1000, 200);
+				let nt = hw.read_nft_telemetry({
+					include_entries: true,
+					pool_id: pid,
+					limit: lim
+				});
+				return {
+					ok: true,
+					available: nt.available,
+					total: nt.sticky_total,
+					counts: nt.sticky_counts,
+					entries: nt.sticky_entries
+				};
+			}
+		},
+
+		simulate_route: {
+			args: {
+				family: 'ipv4',
+				in_port: '',
+				src_ip: '',
+				src_mac: '',
+				dst_ip: '',
+				proto: 'tcp',
+				dst_port: 443,
+				is_p2p: false
+			},
+			call: function(req) {
+				let u = cursor();
+				let cfg = topo.load_config(u);
+				let compiled = topo.compile_topology(cfg, {
+					present_ports: topo.present_lan_ports(),
+					iptv_v2: topo.inspect_iptv_v2(u),
+					qos_v2: topo.inspect_qos_v2(u)
+				});
+				let trk = hw.read_trackd_state();
+				let nt = hw.read_nft_telemetry({ include_entries: true, limit: 2048 });
+				let fam = (req.args.family == 'ipv6') ? 'ipv6' : 'ipv4';
+				let resolved = resolve_sim_dst(req.args.dst_ip, fam);
+				let res = nft.simulate_route_decision(compiled, cfg, trk.wans || {}, trk.pools || {}, nt.sticky_index || {}, {
+					family: fam,
+					in_port: req.args.in_port,
+					src_ip: req.args.src_ip,
+					src_mac: req.args.src_mac,
+					dst_ip: resolved.ip,
+					proto: req.args.proto,
+					dst_port: req.args.dst_port,
+					is_p2p: !!req.args.is_p2p
+				});
+				res.dst_ip = resolved.ip;
+				res.resolved_from = resolved.resolved_from;
+				return res;
+			}
+		},
+
 		save_global: {
 			args: { global: {} },
 			call: function(req) {
@@ -193,7 +389,9 @@ return {
 				let keys_allow = [
 					'enabled', 'uplink_dev', 'manage_firewall',
 					'probe_interval', 'probe_timeout', 'down_threshold', 'up_threshold',
-					'flush_hw_on_failover', 'recover_failback', 'allow_lan_lockout', 'default_pool'
+					'flush_hw_on_failover', 'recover_failback', 'allow_lan_lockout', 'default_pool',
+					'telemetry_interval', 'proxy_compat', 'proxy_outbound_mark', 'proxy_outbound_target',
+					'p2p_accel_enabled', 'p2p_accel_pool'
 				];
 				for (let k in keys_allow) {
 					if (exists(g, k))
@@ -222,6 +420,7 @@ return {
 					'dhcp_clientid_mode', 'dhcp_clientid', 'dhcp_vendorid', 'dhcp_opt60_hex',
 					'dhcp_hostname', 'dhcp_reqopts', 'dhcp_broadcast', 'dhcp_customroutes',
 					'table_id', 'mark_id', 'weight', 'priority', 'isolate',
+					'down_mbps', 'up_mbps', 'degraded_loss_pct', 'degraded_latency_ms',
 					'probe_enabled', 'probe_method'
 				];
 				for (let f in fields) {
@@ -304,7 +503,7 @@ return {
 				let u = cursor();
 				u.load('rtl9617c_multiwan');
 				u.set('rtl9617c_multiwan', pid, 'pool');
-				for (let f in ['enabled', 'name', 'policy', 'fallback']) {
+				for (let f in ['enabled', 'name', 'policy', 'fallback', 'sticky_timeout', 'overflow_pct', 'overflow_dir', 'latency_hysteresis_ms']) {
 					if (exists(p, f))
 						set_opt(u, pid, f, p[f]);
 				}
@@ -354,7 +553,7 @@ return {
 				u.set('rtl9617c_multiwan', rid, 'rule');
 				let fields = [
 					'enabled', 'name', 'family', 'in_port', 'src_ip', 'src_mac',
-					'proto', 'dst_port', 'dst_ip', 'dst_ipset', 'target', 'sticky'
+					'proto', 'dst_port', 'dst_ip', 'dst_ipset', 'match_p2p', 'target', 'sticky', 'on_offline'
 				];
 				for (let f in fields) {
 					if (exists(r, f))
@@ -447,6 +646,41 @@ return {
 				if (!sid)
 					return { ok: false, error: 'Invalid service ID' };
 				return run_json([APPLY_BIN, 'flush_wan', sid]);
+			}
+		},
+
+		flush_sticky: {
+			args: { pool_id: '' },
+			call: function(req) {
+				let pid = trim('' + (req.args.pool_id ?? ''));
+				if (pid != '' && !topo.valid_id(pid))
+					return { ok: false, error: 'Invalid pool ID' };
+				return pid != '' ? run_json([APPLY_BIN, 'flush_sticky', pid]) : run_json([APPLY_BIN, 'flush_sticky']);
+			}
+		},
+
+		reset_counters: {
+			call: function() {
+				return run_json([APPLY_BIN, 'reset_counters']);
+			}
+		},
+
+		reorder_rules: {
+			args: { order: [] },
+			call: function(req) {
+				let ord = (type(req.args.order) == 'array') ? req.args.order : [];
+				let u = cursor();
+				u.load('rtl9617c_multiwan');
+				let idx = 0;
+				for (let raw_id in ord) {
+					let rid = topo.valid_id(raw_id);
+					if (rid && u.get('rtl9617c_multiwan', rid) == 'rule') {
+						u.reorder('rtl9617c_multiwan', rid, idx);
+						idx++;
+					}
+				}
+				u.commit('rtl9617c_multiwan');
+				return { ok: true, count: idx };
 			}
 		},
 

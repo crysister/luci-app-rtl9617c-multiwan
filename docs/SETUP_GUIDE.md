@@ -141,6 +141,13 @@ flowchart LR
   - 详见 [IPTV v2 配置教程](https://github.com/crysister/luci-app-rtl9617c-iptv-v2/blob/main/docs/SETUP_GUIDE.md)。
 - **与 `luci-app-rtl9617c-qos-v2` 共存**：
   - `ctmark` 位段完全正交：`QoS v2` 仅使用高字节 `[31:24]`（`0xff000000`），Multi-WAN 仅使用 `[23:16]`（`0x00ff0000`），两者可同时开启且均兼容硬件卸载。
+- **与透明代理（OpenClash / Nikki / PassWall / HomeProxy）零冲突共存（v2.0+）**：
+  - `rtl9617c_mwan` 的 `prerouting` 钩子位于 `mangle + 5`、`output` 位于 `mangle + 10`，入口自动跳过低 16 位代理标记（`meta mark & 0x0000ffff != 0`）、常见 TUN 虚拟口及 Fake-IP 网段（`198.18.0.0/15`）；
+  - Multi-WAN 路由策略表优先级位于 `pref 14050–15049`，严格排在 PassWall/Nikki（`100`）、OpenClash（`9999`）与 IPTV v2（`10000`）之后，永不截胡透明代理；还可在「探测与回滚」中可选将代理进程的出站标记锁定到某条低延迟宽带。
+- **v2.0 智能会话保持、P2P 聚合与实时可视化看板**：
+  - 默认主力策略池推荐选择 **`智能会话保持（源+目 IP）`**（`src_dst_sticky`），既杜绝网银/登录/游戏跨线掉线，又让不同节点自然跨线分担且单线离线时健康线路零重洗；
+  - 配合新建一个 **`逐连接权重轮询（per_conn）`** 池并在「分流策略 → P2P / 多线程聚合加速协同」中绑定，即可实现 **日常稳如单线 + BT/PT/多线程下载自动满速叠加**；
+  - 首屏「可视化看板」提供 2 秒实时多线吞吐/延迟 SVG 曲线、设定权重 vs 实际分流占比、实时流量流向拓扑、活跃会话保持表透视以及「路由仿真诊断器」。
 
 ---
 

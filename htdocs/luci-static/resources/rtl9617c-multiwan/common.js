@@ -13,6 +13,44 @@ var callPreview = rpc.declare({
 	method: 'preview'
 });
 
+var callTelemetry = rpc.declare({
+	object: 'luci.rtl9617c-multiwan',
+	method: 'telemetry'
+});
+
+var callListSticky = rpc.declare({
+	object: 'luci.rtl9617c-multiwan',
+	method: 'list_sticky',
+	params: [ 'pool_id', 'limit' ]
+});
+
+var callFlushSticky = rpc.declare({
+	object: 'luci.rtl9617c-multiwan',
+	method: 'flush_sticky',
+	params: [ 'pool_id' ],
+	reject: true
+});
+
+var callResetCounters = rpc.declare({
+	object: 'luci.rtl9617c-multiwan',
+	method: 'reset_counters',
+	reject: true
+});
+
+var callSimulateRoute = rpc.declare({
+	object: 'luci.rtl9617c-multiwan',
+	method: 'simulate_route',
+	params: [ 'family', 'in_port', 'src_ip', 'src_mac', 'dst_ip', 'proto', 'dst_port', 'is_p2p' ],
+	reject: true
+});
+
+var callReorderRules = rpc.declare({
+	object: 'luci.rtl9617c-multiwan',
+	method: 'reorder_rules',
+	params: [ 'order' ],
+	reject: true
+});
+
 var callSaveGlobal = rpc.declare({
 	object: 'luci.rtl9617c-multiwan',
 	method: 'save_global',
@@ -115,8 +153,65 @@ function ensureCss() {
 	var link = document.createElement('link');
 	link.id = 'rtl9617c-multiwan-css';
 	link.rel = 'stylesheet';
-	link.href = L.resource('rtl9617c-multiwan/common.css') + '?v=20261213a';
+	link.href = L.resource('rtl9617c-multiwan/common.css') + '?v=20261214v2';
 	document.head.appendChild(link);
+}
+
+function fmtBps(n) {
+	var v = Math.max(0, Number(n) || 0);
+	if (v >= 1e9)
+		return (v / 1e9).toFixed(2) + ' Gbps';
+	if (v >= 1e6)
+		return (v / 1e6).toFixed(2) + ' Mbps';
+	if (v >= 1e3)
+		return (v / 1e3).toFixed(1) + ' Kbps';
+	return Math.round(v) + ' bps';
+}
+
+function fmtCount(n) {
+	var v = Math.max(0, Number(n) || 0);
+	if (v >= 1e6)
+		return (v / 1e6).toFixed(2) + 'M';
+	if (v >= 1e3)
+		return (v / 1e3).toFixed(1) + 'K';
+	return String(Math.round(v));
+}
+
+function policyLabel(pol) {
+	switch (pol) {
+	case 'src_dst_sticky':
+		return _('Smart Session Persistence (Src+Dst IP)');
+	case 'src_sticky':
+		return _('Smart Session Persistence (Src IP)');
+	case 'pcc_src_dst':
+		return _('PCC Stateless Hash (Src+Dst IP)');
+	case 'per_conn':
+	case 'balanced':
+		return _('Per-Connection Weighted (P2P Aggregation)');
+	case 'overflow':
+		return _('Bandwidth Overflow (Primary-First)');
+	case 'lowest_latency':
+		return _('Lowest Latency First');
+	case 'failover':
+	default:
+		return _('Failover (Priority Active-Standby)');
+	}
+}
+
+function policyBadge(pol) {
+	switch (pol) {
+	case 'src_dst_sticky':
+	case 'src_sticky':
+		return badge(policyLabel(pol), 'good');
+	case 'pcc_src_dst':
+	case 'per_conn':
+	case 'balanced':
+		return badge(policyLabel(pol), 'info');
+	case 'overflow':
+		return badge(policyLabel(pol), 'warn');
+	default:
+		return badge(policyLabel(pol), 'accent');
+	}
 }
 
 function fmtBytes(n) {
@@ -258,6 +353,12 @@ function runApply(onDone) {
 return baseclass.extend({
 	callStatus: callStatus,
 	callPreview: callPreview,
+	callTelemetry: callTelemetry,
+	callListSticky: callListSticky,
+	callFlushSticky: callFlushSticky,
+	callResetCounters: callResetCounters,
+	callSimulateRoute: callSimulateRoute,
+	callReorderRules: callReorderRules,
 	callSaveGlobal: callSaveGlobal,
 	callSaveService: callSaveService,
 	callDeleteService: callDeleteService,
@@ -274,9 +375,13 @@ return baseclass.extend({
 	callProbeNow: callProbeNow,
 	ensureCss: ensureCss,
 	fmtBytes: fmtBytes,
+	fmtBps: fmtBps,
+	fmtCount: fmtCount,
 	fmtDuration: fmtDuration,
 	fmtTimestamp: fmtTimestamp,
 	badge: badge,
+	policyLabel: policyLabel,
+	policyBadge: policyBadge,
 	accelBadge: accelBadge,
 	healthBadge: healthBadge,
 	showPreviewModal: showPreviewModal,

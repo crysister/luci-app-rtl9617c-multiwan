@@ -852,3 +852,477 @@ msgstr ""
 msgid "Open IPTV v2"
 msgstr ""
 
+
+msgid "1. Multi-WAN Pools & Smart Session Persistence"
+msgstr ""
+
+msgid "2. P2P / Multi-Thread Aggregation Synergy"
+msgstr ""
+
+msgid "3. Explicit Policy Steering Rules (Highest Priority)"
+msgstr ""
+
+msgid "4. ISP & Custom CIDR IP-Sets"
+msgstr ""
+
+msgid "Active pool"
+msgstr ""
+
+msgid "Active-standby failover strictly ordered by priority (lowest priority number wins)."
+msgstr ""
+
+msgid "Actual"
+msgstr ""
+
+msgid "Actual Traffic Share"
+msgstr ""
+
+msgid "Add routed WAN services to view distribution balance."
+msgstr ""
+
+msgid "Address / Table"
+msgstr ""
+
+msgid "Aggregate"
+msgstr ""
+
+msgid "Aggregate Total"
+msgstr ""
+
+msgid "Aggregate WAN Throughput"
+msgstr ""
+
+msgid "All Pools"
+msgstr ""
+
+msgid "Any (Src-Only)"
+msgstr ""
+
+msgid "Any LAN Port"
+msgstr ""
+
+msgid "Bandwidth Overflow (Primary-First)"
+msgstr ""
+
+msgid "Blocking (WAN Offline)"
+msgstr ""
+
+msgid "By Connections"
+msgstr ""
+
+msgid "Cleared dynamic session persistence entries."
+msgstr ""
+
+msgid "Click to inspect"
+msgstr ""
+
+msgid "Click to inspect active Smart Session Persistence entries"
+msgstr ""
+
+msgid "Collecting live 2-second samples... Chart populates automatically once Multi-WAN traffic flows."
+msgstr ""
+
+msgid "Combine dynamic sliding-timeout Session Persistence, PCC hash, Bandwidth Overflow, P2P aggregation, and explicit no-leak rules with 0% CPU FE hardware offload."
+msgstr ""
+
+msgid "Compat Disabled"
+msgstr ""
+
+msgid "Configure at least one routed WAN service to render the steering pipeline."
+msgstr ""
+
+msgid "Configured Weight Share"
+msgstr ""
+
+msgid "Configured Weight vs Actual Share"
+msgstr ""
+
+msgid "Continuously steers traffic to the healthy WAN with the lowest EWMA latency (with hysteresis anti-flapping)."
+msgstr ""
+
+msgid "Dashboard Telemetry Interval (seconds)"
+msgstr ""
+
+msgid "Degraded Latency Threshold (ms, 0=off)"
+msgstr ""
+
+msgid "Degraded Loss Threshold (%)"
+msgstr ""
+
+msgid "Destination IP"
+msgstr ""
+
+msgid "Destination IP or Hostname"
+msgstr ""
+
+msgid "Destination Port"
+msgstr ""
+
+msgid "Direct Metric"
+msgstr ""
+
+msgid "Disabled — enable in Policy & Load Balancing"
+msgstr ""
+
+msgid "Downlink (RX) Only"
+msgstr ""
+
+msgid "Downlink RX"
+msgstr ""
+
+msgid "Egress WAN: "
+msgstr ""
+
+msgid "Either Downlink or Uplink"
+msgstr ""
+
+msgid "Enable P2P / Multi-Thread Acceleration (DPI BT Mark + P2P Endpoints)"
+msgstr ""
+
+msgid "FE Hardware Offload (0% CPU)"
+msgstr ""
+
+msgid "Fallback to next rule / default pool"
+msgstr ""
+
+msgid "Filter by Src/Dst IP or WAN..."
+msgstr ""
+
+msgid "Flush Persistence Table"
+msgstr ""
+
+msgid "Follow Main Table (Default)"
+msgstr ""
+
+msgid "Health & Telemetry Daemon (trackd)"
+msgstr ""
+
+msgid "Hit rate"
+msgstr ""
+
+msgid "ID / Speed"
+msgstr ""
+
+msgid "Keep daily web/banking/gaming traffic rock-solid on a Smart Session Persistence pool while automatically bypassing persistence for DPI-identified BT/P2P swarms into a Per-Connection Aggregation pool."
+msgstr ""
+
+msgid "LAN Clients & Rules"
+msgstr ""
+
+msgid "Last telemetry"
+msgstr ""
+
+msgid "Latency Hysteresis (ms)"
+msgstr ""
+
+msgid "Latency RTT"
+msgstr ""
+
+msgid "Live Rate / Util"
+msgstr ""
+
+msgid "Live Total"
+msgstr ""
+
+msgid "Live Traffic Steering Topology"
+msgstr ""
+
+msgid "Loading active Smart Session Persistence table..."
+msgstr ""
+
+msgid "Local / Private Bypass — Routed via Main Table"
+msgstr ""
+
+msgid "Lowest Latency First"
+msgstr ""
+
+msgid "Main Routing Table"
+msgstr ""
+
+msgid "Main Table"
+msgstr ""
+
+msgid "Manage Rules"
+msgstr ""
+
+msgid "Match Criteria"
+msgstr ""
+
+msgid "Match P2P / BT Only"
+msgstr ""
+
+msgid "Matched Packets"
+msgstr ""
+
+msgid "Matched Traffic"
+msgstr ""
+
+msgid "Move Down"
+msgstr ""
+
+msgid "Move Up"
+msgstr ""
+
+msgid "Multi-WAN Pools, P2P Aggregation & Steering Rules"
+msgstr ""
+
+msgid "Multi-WAN Visual Dashboard & Hardware Cockpit"
+msgstr ""
+
+msgid "No IP-Sets defined yet. Add ISP CIDR blocks (e.g. China Telecom / Unicom / Mobile) for destination-based steering."
+msgstr ""
+
+msgid "No active session persistence entries matched."
+msgstr ""
+
+msgid "No policy steering rules defined. All traffic follows the Default Multi-WAN Pool or main routing table."
+msgstr ""
+
+msgid "No pools configured yet. Add a Smart Session Persistence or P2P Aggregation pool."
+msgstr ""
+
+msgid "No routed WAN services with Default Route enabled found. Add WAN services first."
+msgstr ""
+
+msgid "No steering rules configured yet. All traffic follows the Default Multi-WAN Pool."
+msgstr ""
+
+msgid "Nominal Downlink (Mbps, for Overflow/Dashboard)"
+msgstr ""
+
+msgid "Nominal Uplink (Mbps, for Overflow/Dashboard)"
+msgstr ""
+
+msgid "None Detected"
+msgstr ""
+
+msgid "On Offline"
+msgstr ""
+
+msgid "On Target WAN Offline"
+msgstr ""
+
+msgid "Online WANs"
+msgstr ""
+
+msgid "Orchestrator, Telemetry & Transparent Proxy Parameters"
+msgstr ""
+
+msgid "Order"
+msgstr ""
+
+msgid "Overflow Direction"
+msgstr ""
+
+msgid "Overflow Threshold"
+msgstr ""
+
+msgid "Overflow Trigger Utilization (%)"
+msgstr ""
+
+msgid "P2P / Multi-Thread"
+msgstr ""
+
+msgid "P2P / Multi-Thread Aggregation"
+msgstr ""
+
+msgid "P2P acceleration settings saved. Click Apply Now to activate."
+msgstr ""
+
+msgid "PCC Stateless Hash (Src+Dst IP)"
+msgstr ""
+
+msgid "PON & IPTV v2 Coordination"
+msgstr ""
+
+msgid "Per-Connection Weighted (P2P Aggregation)"
+msgstr ""
+
+msgid "Per-Flow ctmark"
+msgstr ""
+
+msgid "Pinned WAN"
+msgstr ""
+
+msgid "Pins all traffic from a LAN client IP to one WAN for maximum stability (ideal for offices and sensitive sessions)."
+msgstr ""
+
+msgid "Pins each (Client IP -> Target IP) to one WAN with sliding timeout renewal (no login/banking drops), while spreading distinct servers & P2P peers across all WANs with zero global rehash on failover."
+msgstr ""
+
+msgid "Policy / Tuning"
+msgstr ""
+
+msgid "Policy Rule Hit Leaderboard"
+msgstr ""
+
+msgid "Pool WAN Members, Priority & Weight Ratio"
+msgstr ""
+
+msgid "Preview Ruleset"
+msgstr ""
+
+msgid "Primary Balanced Pool"
+msgstr ""
+
+msgid "Priority"
+msgstr ""
+
+msgid "Protected (mangle+5 / pref 15000)"
+msgstr ""
+
+msgid "Proxy Outbound Fwmark (Optional Pin)"
+msgstr ""
+
+msgid "Proxy Outbound Target WAN"
+msgstr ""
+
+msgid "REJECTED (Strict No-Leak / All Offline)"
+msgstr ""
+
+msgid "RTL9617C Ecosystem & Transparent Proxy Synergy"
+msgstr ""
+
+msgid "Real-Time Multi-WAN Throughput & Latency (2m)"
+msgstr ""
+
+msgid "Real-time multi-line throughput, smart session persistence, P2P aggregation, transparent-proxy harmony, and 0% CPU FE hardware offload."
+msgstr ""
+
+msgid "Recent Failover, Overflow & Probe Events"
+msgstr ""
+
+msgid "Refresh"
+msgstr ""
+
+msgid "Reject"
+msgstr ""
+
+msgid "Remaining TTL"
+msgstr ""
+
+msgid "Reset Counters"
+msgstr ""
+
+msgid "Route & Steering Simulator"
+msgstr ""
+
+msgid "Route Simulator"
+msgstr ""
+
+msgid "Routed via Main Routing Table Metric"
+msgstr ""
+
+msgid "RouterOS-style stateless jhash(src_ip, dst_ip): zero memory footprint for ultra-high concurrency."
+msgstr ""
+
+msgid "Rule counters reset."
+msgstr ""
+
+msgid "Save P2P Synergy"
+msgstr ""
+
+msgid "Select P2P Aggregation Pool..."
+msgstr ""
+
+msgid "Select at least one WAN member for this pool."
+msgstr ""
+
+msgid "Session Persistence HIT"
+msgstr ""
+
+msgid "Session Persistence Table"
+msgstr ""
+
+msgid "Session Persistence Timeout (s)"
+msgstr ""
+
+msgid "Share"
+msgstr ""
+
+msgid "Simulate P2P / BT Traffic"
+msgstr ""
+
+msgid "Simulate Route"
+msgstr ""
+
+msgid "Simulating prerouting policy evaluation..."
+msgstr ""
+
+msgid "Simulation failed"
+msgstr ""
+
+msgid "Skips lower-16-bit proxy marks, TUN interfaces, and Fake-IP 198.18.0.0/15"
+msgstr ""
+
+msgid "Smart Session Persistence"
+msgstr ""
+
+msgid "Smart Session Persistence & Policy Steering"
+msgstr ""
+
+msgid "Smart Session Persistence (Src IP)"
+msgstr ""
+
+msgid "Smart Session Persistence (Src+Dst IP)"
+msgstr ""
+
+msgid "Smart Session Persistence (Src+Dst IP) — Recommended"
+msgstr ""
+
+msgid "Smart Session Persistence Inspector"
+msgstr ""
+
+msgid "Source IP"
+msgstr ""
+
+msgid "Status"
+msgstr ""
+
+msgid "Strict Reject"
+msgstr ""
+
+msgid "Strict Reject (Kill-Switch: never leak to other WAN)"
+msgstr ""
+
+msgid "TTL"
+msgstr ""
+
+msgid "Table 108 reserved for IPTV v2; Multi-WAN uses 120-149"
+msgstr ""
+
+msgid "Total Rate"
+msgstr ""
+
+msgid "Tracked P2P endpoints"
+msgstr ""
+
+msgid "Transparent Proxy Fake-IP Bypass — Handed to Proxy"
+msgstr ""
+
+msgid "Transparent Proxy Zero-Conflict"
+msgstr ""
+
+msgid "Transparent Proxy Zero-Conflict Mode (mangle+5, skip lower-16-bit proxy marks, TUN, Fake-IP 198.18.0.0/15)"
+msgstr ""
+
+msgid "Uplink (TX) Only"
+msgstr ""
+
+msgid "Uplink TX"
+msgstr ""
+
+msgid "Uses the lowest-priority primary WAN until utilization reaches the threshold, then smoothly spills new flows to secondary WANs."
+msgstr ""
+
+msgid "WAN Service"
+msgstr ""
+
+msgid "Weight"
+msgstr ""
+
+msgid "Weighted round-robin per new connection: maximizes multi-WAN bandwidth aggregation for P2P, BT/PT, and multi-thread downloads."
+msgstr ""
+
+msgid "active rules"
+msgstr ""

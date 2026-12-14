@@ -47,6 +47,10 @@ return view.extend({
 			mark_id: '',
 			weight: 1,
 			priority: 10,
+			down_mbps: 0,
+			up_mbps: 0,
+			degraded_loss_pct: 20,
+			degraded_latency_ms: 150,
 			isolate: true,
 			probe_enabled: true,
 			probe_method: 'ping',
@@ -123,6 +127,10 @@ return view.extend({
 		var fBroadcast = E('input', { 'type': 'checkbox', 'checked': s.dhcp_broadcast ? 'checked' : null });
 		var fWeight = E('input', { 'type': 'number', 'min': '1', 'max': '100', 'value': String(s.weight || 1) });
 		var fPrio = E('input', { 'type': 'number', 'min': '1', 'max': '1000', 'value': String(s.priority || 10) });
+		var fDownMbps = E('input', { 'type': 'number', 'min': '0', 'max': '100000', 'value': String(s.down_mbps || 0), 'placeholder': '1000 (0 = unset)' });
+		var fUpMbps = E('input', { 'type': 'number', 'min': '0', 'max': '100000', 'value': String(s.up_mbps || 0), 'placeholder': '100 (0 = unset)' });
+		var fDegLoss = E('input', { 'type': 'number', 'min': '1', 'max': '100', 'value': String(s.degraded_loss_pct || 20) });
+		var fDegLat = E('input', { 'type': 'number', 'min': '0', 'max': '5000', 'value': String(s.degraded_latency_ms != null ? s.degraded_latency_ms : 150) });
 		var fIsolate = E('input', { 'type': 'checkbox', 'checked': s.isolate !== false ? 'checked' : null });
 		var fProbeEn = E('input', { 'type': 'checkbox', 'checked': s.probe_enabled !== false ? 'checked' : null });
 		var fProbeMethod = E('select', {}, [
@@ -149,6 +157,10 @@ return view.extend({
 			E('div', { 'class': 'mw-field' }, [ E('label', {}, _('IPv6 Mode')), fIpv6 ]),
 			E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Load Weight')), fWeight ]),
 			E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Failover Priority (lower = higher)')), fPrio ]),
+			E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Nominal Downlink (Mbps, for Overflow/Dashboard)')), fDownMbps ]),
+			E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Nominal Uplink (Mbps, for Overflow/Dashboard)')), fUpMbps ]),
+			E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Degraded Loss Threshold (%)')), fDegLoss ]),
+			E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Degraded Latency Threshold (ms, 0=off)')), fDegLat ]),
 			E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Probe Method')), fProbeMethod ]),
 			E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Probe Targets (comma-separated)')), fProbeTargets ]),
 			E('div', { 'class': 'mw-field', 'style': 'display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end' }, [
@@ -295,6 +307,10 @@ return view.extend({
 								dhcp_customroutes: fCustomRoutes.value.trim(),
 								weight: fWeight.value.trim() || '1',
 								priority: fPrio.value.trim() || '10',
+								down_mbps: fDownMbps.value.trim() || '0',
+								up_mbps: fUpMbps.value.trim() || '0',
+								degraded_loss_pct: fDegLoss.value.trim() || '20',
+								degraded_latency_ms: fDegLat.value.trim() || '0',
 								isolate: fIsolate.checked ? '1' : '0',
 								probe_enabled: fProbeEn.checked ? '1' : '0',
 								probe_method: fProbeMethod.value,
