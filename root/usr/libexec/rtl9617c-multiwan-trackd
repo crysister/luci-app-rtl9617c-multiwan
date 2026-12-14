@@ -388,6 +388,7 @@ while (true) {
 				fe_flows_v4: fe_flows.ipv4 || 0,
 				fe_flows_v6: fe_flows.ipv6 || 0,
 				sticky_total: nft_tel.sticky_total || 0,
+				dom_set_total: nft_tel.dom_set_total || 0,
 				p2p_packets: nft_tel.p2p_counters ? nft_tel.p2p_counters.packets : 0,
 				p2p_bytes: nft_tel.p2p_counters ? nft_tel.p2p_counters.bytes : 0,
 				p2p_ep_count: nft_tel.p2p_ep_count || 0
@@ -401,6 +402,9 @@ while (true) {
 				sticky_hits: nft_tel.sticky_hits,
 				pool_picks: nft_tel.pool_picks,
 				sticky_counts: nft_tel.sticky_counts,
+				dom_set_counts: nft_tel.dom_set_counts || {},
+				isp_set_counts: nft_tel.isp_set_counts || {},
+				split_dns_counters: nft_tel.split_dns_counters || {},
 				proxy_out_counters: nft_tel.proxy_out_counters
 			},
 			history: history_ring

@@ -148,6 +148,13 @@ flowchart LR
   - 默认主力策略池推荐选择 **`智能会话保持（源+目 IP）`**（`src_dst_sticky`），既杜绝网银/登录/游戏跨线掉线，又让不同节点自然跨线分担且单线离线时健康线路零重洗；
   - 配合新建一个 **`逐连接权重轮询（per_conn）`** 池并在「分流策略 → P2P / 多线程聚合加速协同」中绑定，即可实现 **日常稳如单线 + BT/PT/多线程下载自动满速叠加**；
   - 首屏「可视化看板」提供 2 秒实时多线吞吐/延迟 SVG 曲线、设定权重 vs 实际分流占比、实时流量流向拓扑、活跃会话保持表透视以及「路由仿真诊断器」。
+- **v2.1 应用特征库、自定义域名分流、防共享 CDN 独立解析与内置运营商 CIDR 库**：
+  - **378 款应用与泛域名首包分流**：自动复用 `rtl9617c-qos-v2` 的 378 款应用特征库（未装 `qos-v2` 时自动使用内置精简目录），通过 `dnsmasq 2.93 --nftset` 在客户端 DNS 解析瞬间将目标 IP 写入 `@mwan_dom_<规则ID>_v4/v6` 动态集合（TCP SYN 首包 100% 命中，0% CPU FE 硬件加速，零污染 `/etc/config/dhcp`）；对纯端口游戏/应用自动补全合并后的 `tcp/udp dport` 规则。
+  - **按 WAN 独立 DNS 解析（Per-WAN Split DNS —— 防共享 CDN IP 冲突）**：
+    - 许多大厂 CDN 会让多个不同域名共享同一节点 IP。当规则将某个域名/应用绑定到指定宽带并启用 **「按 WAN 独立 DNS 解析」**（默认开启）时，总控自动为该规则生成 `server=/域名/<该宽带运营商DNS>` 并在 `nftables output` 链锁定该 DNS 的 53 端口从目标宽带发出（优先取线路里手动填写的 `split_dns`，留空则自动识别该宽带的运营商 Peer DNS，并在多线共享同一主 DNS 时自动错开选用副 DNS；线路断线时自动撤下避免解析超时）。
+    - **效果**：多运营商环境下，绑到电信的 `a.com` 拿到电信边缘 IP、绑到联通的 `b.com` 拿到联通边缘 IP，从解析源头物理隔离 CDN 碰撞。
+    - **极端共享 Anycast 节点说明**：若两个规则域名都托管在 Cloudflare 等全球统一 Anycast 节点且需要同机同秒区分出口，建议将该类域名交由透明代理（OpenClash / Mihomo）的 Fake-IP 引擎按域名直接指定 `interface-name: pppoe-mwan_wan1` 或 `routing-mark: 0x00010000`（与总控 `mangle + 5` / `pref 15000` 天然零冲突）。
+  - **内置离线聚合运营商 CIDR 库**：内置中国电信（`ct`）、中国联通（`cu`）、中国移动（`cm`）、中国教育网（`cernet`）与中国大陆全量（`cn`）五套离线聚合网段，在规则中一键下拉即可按需加载为 `nft flags interval auto-merge` 区间集合，并支持页面一键在线更新或手工导入覆盖。
 
 ---
 
@@ -212,9 +219,9 @@ flowchart LR
   1. **最常见：未设置默认线路池或删掉旧池后残留无效引用**
      ```sh
      uci get rtl9617c_multiwan.global.default_pool
-     nft list table inet rtl9617c_mwan | grep -A 15 "chain dispatch_pool"
+     nft list table inet rtl9617c_mwan | grep -A 15 "chain pool_"
      ```
-     确认 `default_pool` 指向你当前启用的负载均衡池，且 `dispatch_pool_<池名>` 中出现 `numgen inc mod ...` 分发规则及各条线路都有命中计数增长。
+     确认 `default_pool` 指向你当前启用的负载均衡池，且 `pool_<池名>` 中出现 `numgen inc mod ...` 或动态会话保持分发规则及各条线路都有命中计数增长。
   2. **确认两条线路都处于「在线」**：若某条线路健康探测失败（例如探测目标禁 ping），`trackd` 会自动将其踢出活跃池，此时只会走单线。可在「探测与安全回滚」换用稳定探测地址（如 `223.5.5.5`、`119.29.29.29`）。
   3. **确认测速方式与运营商策略**：必须使用多线程测速；部分地区运营商在 BRAS/OLT 侧对同一账号或同一端口限总带宽，若 `nft` 规则计数显示两条线均已分担流量但总速仍等于单线，则是运营商侧限速。
 
@@ -224,7 +231,7 @@ flowchart LR
 
 - **原因与处理**：常见于接口刚启动、PPPoE 尚未拿到对端网关或对应策略路由表（`120–149`）刚被清理的瞬间。若接口已经拨通并显示在线，偶发启动期日志可忽略；若持续刷屏，检查接口是否真的拿到 IP 和网关：
   ```sh
-  ip rule show | grep -E "1050|106|108|110"
+  ip rule show | grep -E "14050|1406|1408|1500"
   ip route show table 120
   ip route show table 121
   cat /var/run/rtl9617c-multiwan/state.json

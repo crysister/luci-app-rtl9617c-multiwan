@@ -147,14 +147,56 @@ var callProbeNow = rpc.declare({
 	reject: true
 });
 
+var callListAppCatalog = rpc.declare({
+	object: 'luci.rtl9617c-multiwan',
+	method: 'list_app_catalog'
+});
+
+var callIspStatus = rpc.declare({
+	object: 'luci.rtl9617c-multiwan',
+	method: 'isp_status'
+});
+
+var callUpdateIspDb = rpc.declare({
+	object: 'luci.rtl9617c-multiwan',
+	method: 'update_isp_db',
+	params: [ 'isp' ],
+	reject: true
+});
+
+var callResetIspDb = rpc.declare({
+	object: 'luci.rtl9617c-multiwan',
+	method: 'reset_isp_db',
+	params: [ 'isp' ],
+	reject: true
+});
+
+var callSaveIspCustom = rpc.declare({
+	object: 'luci.rtl9617c-multiwan',
+	method: 'save_isp_custom',
+	params: [ 'isp', 'text' ],
+	reject: true
+});
+
 function ensureCss() {
 	if (document.getElementById('rtl9617c-multiwan-css'))
 		return;
 	var link = document.createElement('link');
 	link.id = 'rtl9617c-multiwan-css';
 	link.rel = 'stylesheet';
-	link.href = L.resource('rtl9617c-multiwan/common.css') + '?v=20261214v2';
+	link.href = L.resource('rtl9617c-multiwan/common.css') + '?v=20261214v21';
 	document.head.appendChild(link);
+}
+
+function ispLabel(id) {
+	switch (id) {
+	case 'ct': return _('China Telecom (CT)');
+	case 'cu': return _('China Unicom (CU)');
+	case 'cm': return _('China Mobile (CMCC)');
+	case 'cernet': return _('CERNET');
+	case 'cn': return _('Mainland China (CN)');
+	default: return id || '-';
+	}
 }
 
 function fmtBps(n) {
@@ -309,6 +351,10 @@ function showPreviewModal() {
 				ip_rules: res.ip_rules
 			}, null, 2)));
 		}
+		if (res.dnsmasq_preview) {
+			body.push(E('h4', { 'style': 'margin-top:12px' }, _('Generated dnsmasq nftset & Per-WAN Split DNS (90-rtl9617c-multiwan.conf)')));
+			body.push(E('pre', { 'class': 'mw-code' }, res.dnsmasq_preview));
+		}
 		if (res.nft_preview) {
 			body.push(E('h4', { 'style': 'margin-top:12px' }, _('Generated nftables (table inet rtl9617c_mwan)')));
 			body.push(E('pre', { 'class': 'mw-code' }, res.nft_preview));
@@ -373,7 +419,13 @@ return baseclass.extend({
 	callRollback: callRollback,
 	callFlushWan: callFlushWan,
 	callProbeNow: callProbeNow,
+	callListAppCatalog: callListAppCatalog,
+	callIspStatus: callIspStatus,
+	callUpdateIspDb: callUpdateIspDb,
+	callResetIspDb: callResetIspDb,
+	callSaveIspCustom: callSaveIspCustom,
 	ensureCss: ensureCss,
+	ispLabel: ispLabel,
 	fmtBytes: fmtBytes,
 	fmtBps: fmtBps,
 	fmtCount: fmtCount,

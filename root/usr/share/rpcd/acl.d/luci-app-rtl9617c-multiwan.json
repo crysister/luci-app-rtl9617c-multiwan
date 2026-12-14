@@ -8,7 +8,9 @@
 					"preview",
 					"telemetry",
 					"list_sticky",
-					"simulate_route"
+					"simulate_route",
+					"list_app_catalog",
+					"isp_status"
 				]
 			},
 			"uci": [
@@ -34,6 +36,9 @@
 					"flush_wan",
 					"flush_sticky",
 					"reset_counters",
+					"update_isp_db",
+					"reset_isp_db",
+					"save_isp_custom",
 					"probe_now"
 				]
 			},

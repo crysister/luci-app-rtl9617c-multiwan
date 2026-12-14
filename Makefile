@@ -1,7 +1,7 @@
 include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-rtl9617c-multiwan
-PKG_VERSION:=2.0.0
+PKG_VERSION:=2.1.0
 PKG_RELEASE:=1
 PKG_LICENSE:=GPL-2.0-or-later
 PKG_BUILD_DEPENDS:=luci-base/host
@@ -60,6 +60,10 @@ define Package/luci-app-rtl9617c-multiwan/install
 	$(INSTALL_DATA) ./root/usr/share/ucode/rtl9617c/multiwan_nft.uc $(1)/usr/share/ucode/rtl9617c/multiwan_nft.uc
 	$(INSTALL_DATA) ./root/usr/share/ucode/rtl9617c/multiwan_hw.uc $(1)/usr/share/ucode/rtl9617c/multiwan_hw.uc
 	$(INSTALL_DATA) ./root/usr/share/ucode/rtl9617c/multiwan_track.uc $(1)/usr/share/ucode/rtl9617c/multiwan_track.uc
+	$(INSTALL_DATA) ./root/usr/share/ucode/rtl9617c/multiwan_catalog.uc $(1)/usr/share/ucode/rtl9617c/multiwan_catalog.uc
+
+	$(INSTALL_DIR) $(1)/usr/share/rtl9617c-multiwan/isp
+	$(INSTALL_DATA) ./root/usr/share/rtl9617c-multiwan/isp/*.cidr $(1)/usr/share/rtl9617c-multiwan/isp/
 
 	$(INSTALL_DIR) $(1)/usr/share/rpcd/ucode $(1)/usr/share/rpcd/acl.d
 	$(INSTALL_BIN) ./root/usr/share/rpcd/ucode/luci.rtl9617c-multiwan $(1)/usr/share/rpcd/ucode/luci.rtl9617c-multiwan

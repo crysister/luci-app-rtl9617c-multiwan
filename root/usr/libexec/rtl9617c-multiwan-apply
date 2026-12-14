@@ -3,11 +3,12 @@
 // Idempotent UCI / netifd / firewall4 / ip-rule / nftables applier for RTL9617C Multi-WAN.
 'use strict';
 
-import { access, mkdir, popen, readfile, unlink, writefile } from 'fs';
+import { access, glob, mkdir, popen, readfile, rename, unlink, writefile } from 'fs';
 import { cursor } from 'uci';
 import * as topo from 'rtl9617c.multiwan_topo';
 import * as nft from 'rtl9617c.multiwan_nft';
 import * as hw from 'rtl9617c.multiwan_hw';
+import * as catalog_mod from 'rtl9617c.multiwan_catalog';
 
 function ensure_dir(p) {
 	if (!access(p, 'r'))
@@ -266,15 +267,165 @@ function apply_isolated_ports(compiled) {
 	}
 }
 
-function apply_nft_ruleset(compiled, cfg, health_map, hot_reload, pool_runtimes) {
+function list_dnsmasq_confdirs(u) {
+	let dirs = [];
+	let seen = {};
+	function add_dir(raw_d) {
+		let d = trim('' + (raw_d ?? ''));
+		if (d == '')
+			return;
+		let comma = index(d, ',');
+		if (comma >= 0)
+			d = substr(d, 0, comma);
+		if (substr(d, 0, 1) != '/')
+			return;
+		if (!exists(seen, d)) {
+			seen[d] = true;
+			push(dirs, d);
+		}
+	}
+
+	if (u) {
+		let du = cursor();
+		if (du && du.load('dhcp')) {
+			du.foreach('dhcp', 'dnsmasq', function(s) {
+				let sec = s['.name'] || '';
+				let cd = s.confdir || (sec != '' ? sprintf('/tmp/dnsmasq.%s.d', sec) : '/tmp/dnsmasq.d');
+				add_dir(cd);
+			});
+		}
+	}
+	let runtime = glob('/tmp/dnsmasq*.d');
+	if (type(runtime) == 'array') {
+		for (let d in runtime)
+			add_dir(d);
+	}
+	return dirs;
+}
+
+function write_dnsmasq_conf(u, dm) {
+	let dirs = list_dnsmasq_confdirs(u);
+	let changed = false;
+	let written_paths = [];
+	for (let dir in dirs) {
+		let path = dir + '/' + catalog_mod.DNSMASQ_CONF_FILENAME;
+		if (dm && dm.has_entries) {
+			ensure_dir(dir);
+			let prev = access(path, 'r') ? readfile(path) : null;
+			if (prev !== dm.conf) {
+				writefile(path, dm.conf);
+				changed = true;
+			}
+			push(written_paths, path);
+		} else if (access(path, 'r')) {
+			unlink(path);
+			changed = true;
+		}
+	}
+	if (changed && access('/etc/init.d/dnsmasq', 'x'))
+		run_quiet('/etc/init.d/dnsmasq restart');
+	return {
+		changed: changed,
+		paths: written_paths,
+		total_domains: dm ? dm.total_domains : 0,
+		nftset_lines: dm ? dm.nftset_lines : 0,
+		server_lines: dm ? dm.server_lines : 0,
+		split_dns_rules: dm ? dm.split_dns_rules : []
+	};
+}
+
+function cleanup_dnsmasq_conf(u) {
+	return write_dnsmasq_conf(u, { has_entries: false, conf: '', total_domains: 0, nftset_lines: 0, server_lines: 0, split_dns_rules: [] });
+}
+
+function fetch_url_text(url) {
+	if (access('/bin/uclient-fetch', 'x')) {
+		let out = read_cmd('/bin/uclient-fetch -T 15 -q -O - ' + shell_quote(url));
+		if (out && length(out) > 64)
+			return out;
+	}
+	if (access('/usr/bin/curl', 'x')) {
+		let out = read_cmd('/usr/bin/curl -fsSL --max-time 15 ' + shell_quote(url));
+		if (out && length(out) > 64)
+			return out;
+	}
+	return null;
+}
+
+function update_isp_cidrs(target_isp) {
+	let targets = (target_isp == '' || target_isp == 'all') ? catalog_mod.VALID_ISPS : [target_isp];
+	for (let id in targets) {
+		if (index(catalog_mod.VALID_ISPS, id) < 0)
+			return { ok: false, error: 'Invalid ISP ID: ' + id };
+	}
+	ensure_dir(topo.BACKUP_DIR);
+	ensure_dir(catalog_mod.ISP_CUSTOM_DIR);
+
+	let results = {};
+	let any_ok = false;
+	let all_ok = true;
+	for (let id in targets) {
+		let meta = catalog_mod.ISP_META[id];
+		let fetched = null;
+		let used_url = '';
+		for (let url in meta.urls) {
+			let txt = fetch_url_text(url);
+			if (txt) {
+				let parsed = catalog_mod.parse_cidr_text(txt);
+				let min_cnt = (id == 'cernet') ? 10 : 100;
+				if (length(parsed.entries) >= min_cnt) {
+					fetched = parsed;
+					used_url = url;
+					break;
+				}
+			}
+		}
+		if (!fetched) {
+			all_ok = false;
+			results[id] = { ok: false, error: 'Failed to fetch valid CIDR list from upstream mirrors' };
+			continue;
+		}
+		let dst = catalog_mod.ISP_CUSTOM_DIR + '/' + meta.file;
+		let tmp = dst + '.tmp';
+		let header = [
+			sprintf('# %s IPv4 CIDRs (%d prefixes)', meta.name, length(fetched.entries)),
+			sprintf('# Updated: %d from %s', time(), used_url)
+		];
+		writefile(tmp, join('\n', [...header, ...fetched.entries]) + '\n');
+		rename(tmp, dst);
+		any_ok = true;
+		results[id] = { ok: true, count: length(fetched.entries), skipped: fetched.skipped, url: used_url };
+	}
+	return { ok: all_ok && any_ok, partial_ok: any_ok, results: results };
+}
+
+function reset_isp_cidrs(target_isp) {
+	let targets = (target_isp == '' || target_isp == 'all') ? catalog_mod.VALID_ISPS : [target_isp];
+	let removed = [];
+	for (let id in targets) {
+		if (index(catalog_mod.VALID_ISPS, id) < 0)
+			return { ok: false, error: 'Invalid ISP ID: ' + id };
+		let p = catalog_mod.ISP_CUSTOM_DIR + '/' + catalog_mod.ISP_META[id].file;
+		if (access(p, 'r')) {
+			unlink(p);
+			push(removed, id);
+		}
+	}
+	return { ok: true, removed: removed };
+}
+
+function apply_nft_ruleset(compiled, cfg, health_map, hot_reload, pool_runtimes, extra_opts) {
 	if (access(topo.LEGACY_NFT_PATH, 'r'))
 		unlink(topo.LEGACY_NFT_PATH);
 	ensure_dir(topo.STATE_DIR);
 
+	let xo = extra_opts || {};
 	if (hot_reload) {
 		let hot_text = nft.render_nft_ruleset(compiled, cfg, health_map, {
 			hot_reload: true,
-			pool_runtimes: pool_runtimes || {}
+			pool_runtimes: pool_runtimes || {},
+			catalog: xo.catalog,
+			split_dns_pins: xo.split_dns_pins || []
 		});
 		writefile(topo.NFT_INCLUDE_PATH, hot_text);
 		let rc = system(['/usr/sbin/nft', '-f', topo.NFT_INCLUDE_PATH]);
@@ -285,7 +436,9 @@ function apply_nft_ruleset(compiled, cfg, health_map, hot_reload, pool_runtimes)
 
 	let text = nft.render_nft_ruleset(compiled, cfg, health_map, {
 		hot_reload: false,
-		pool_runtimes: pool_runtimes || {}
+		pool_runtimes: pool_runtimes || {},
+		catalog: xo.catalog,
+		split_dns_pins: xo.split_dns_pins || []
 	});
 	writefile(topo.NFT_INCLUDE_PATH, text);
 	let rc = system(['/usr/sbin/nft', '-f', topo.NFT_INCLUDE_PATH]);
@@ -512,7 +665,16 @@ if (cmd == 'preview') {
 	let trk = hw.read_trackd_state();
 	let health = trk.wans || {};
 	let prt = trk.pools || {};
-	let nft_text = nft.render_nft_ruleset(compiled, cfg, health, { hot_reload: false, pool_runtimes: prt });
+	let netifd = hw.read_netifd_interfaces();
+	let app_cat = catalog_mod.load_app_catalog();
+	let sd_info = catalog_mod.resolve_wan_split_dns(compiled, netifd, health);
+	let dm = catalog_mod.render_dnsmasq_nftset_conf(compiled, cfg, app_cat, sd_info, health);
+	let nft_text = nft.render_nft_ruleset(compiled, cfg, health, {
+		hot_reload: false,
+		pool_runtimes: prt,
+		catalog: app_cat,
+		split_dns_pins: dm.output_pins
+	});
 	let ip_rules = nft.build_ip_rules(compiled);
 	print(sprintf('%J\n', {
 		ok: compiled.ok,
@@ -521,13 +683,17 @@ if (cmd == 'preview') {
 		plan: compiled.plan,
 		service_meta: compiled.service_meta,
 		ip_rules: ip_rules,
-		nft_preview: nft_text
+		nft_preview: nft_text,
+		dnsmasq_preview: dm.conf,
+		split_dns_rules: dm.split_dns_rules,
+		split_dns_info: sd_info
 	}));
 	exit(compiled.ok ? 0 : 1);
 }
 
 if (cmd == 'stop') {
 	remove_nft_ruleset();
+	cleanup_dnsmasq_conf(u);
 	clear_managed_ip_rules();
 	clear_managed_main_routes();
 	print(sprintf('%J\n', { ok: true, action: 'stop' }));
@@ -536,6 +702,7 @@ if (cmd == 'stop') {
 
 if (cmd == 'cleanup' || cmd == 'rollback') {
 	remove_nft_ruleset();
+	cleanup_dnsmasq_conf(u);
 	clear_managed_ip_rules();
 	clear_managed_main_routes();
 	cleanup_uci_managed(u, true);
@@ -546,6 +713,7 @@ if (cmd == 'cleanup' || cmd == 'rollback') {
 if (cmd == 'reload_rules') {
 	if (!cfg.global.enabled || !compiled.ok) {
 		remove_nft_ruleset();
+		cleanup_dnsmasq_conf(u);
 		clear_managed_ip_rules();
 		clear_managed_main_routes();
 		print(sprintf('%J\n', { ok: true, active: false, errors: compiled.errors }));
@@ -555,10 +723,17 @@ if (cmd == 'reload_rules') {
 	let health = trk.wans || {};
 	let prt = trk.pools || {};
 	let netifd = hw.read_netifd_interfaces();
-	let nft_res = apply_nft_ruleset(compiled, cfg, health, true, prt);
+	let app_cat = catalog_mod.load_app_catalog();
+	let sd_info = catalog_mod.resolve_wan_split_dns(compiled, netifd, health);
+	let dm = catalog_mod.render_dnsmasq_nftset_conf(compiled, cfg, app_cat, sd_info, health);
+	let nft_res = apply_nft_ruleset(compiled, cfg, health, true, prt, {
+		catalog: app_cat,
+		split_dns_pins: dm.output_pins
+	});
+	let dm_res = write_dnsmasq_conf(u, dm);
 	let rules = apply_ip_rules(compiled, netifd);
 	sync_main_default_routes(compiled, netifd, health);
-	print(sprintf('%J\n', { ok: nft_res.ok, nft: nft_res, ip_rules_count: length(rules) }));
+	print(sprintf('%J\n', { ok: nft_res.ok, nft: nft_res, dnsmasq: dm_res, ip_rules_count: length(rules) }));
 	exit(nft_res.ok ? 0 : 1);
 }
 
@@ -597,14 +772,63 @@ if (cmd == 'flush_sticky') {
 
 if (cmd == 'reset_counters') {
 	let trk = hw.read_trackd_state();
-	let res = apply_nft_ruleset(compiled, cfg, trk.wans || {}, true, trk.pools || {});
+	let health = trk.wans || {};
+	let netifd = hw.read_netifd_interfaces();
+	let app_cat = catalog_mod.load_app_catalog();
+	let sd_info = catalog_mod.resolve_wan_split_dns(compiled, netifd, health);
+	let dm = catalog_mod.render_dnsmasq_nftset_conf(compiled, cfg, app_cat, sd_info, health);
+	let res = apply_nft_ruleset(compiled, cfg, health, true, trk.pools || {}, {
+		catalog: app_cat,
+		split_dns_pins: dm.output_pins
+	});
 	print(sprintf('%J\n', { ok: res.ok, action: 'reset_counters' }));
+	exit(res.ok ? 0 : 1);
+}
+
+if (cmd == 'update_isp') {
+	let target = lc(trim('' + (ARGV[1] || 'all')));
+	let res = update_isp_cidrs(target);
+	if (res.partial_ok && cfg.global.enabled && compiled.ok) {
+		let trk = hw.read_trackd_state();
+		let health = trk.wans || {};
+		let netifd = hw.read_netifd_interfaces();
+		let app_cat = catalog_mod.load_app_catalog();
+		let sd_info = catalog_mod.resolve_wan_split_dns(compiled, netifd, health);
+		let dm = catalog_mod.render_dnsmasq_nftset_conf(compiled, cfg, app_cat, sd_info, health);
+		apply_nft_ruleset(compiled, cfg, health, true, trk.pools || {}, {
+			catalog: app_cat,
+			split_dns_pins: dm.output_pins
+		});
+	}
+	res.isps = catalog_mod.inspect_isp_db();
+	print(sprintf('%J\n', res));
+	exit(res.ok ? 0 : 1);
+}
+
+if (cmd == 'reset_isp') {
+	let target = lc(trim('' + (ARGV[1] || 'all')));
+	let res = reset_isp_cidrs(target);
+	if (res.ok && cfg.global.enabled && compiled.ok) {
+		let trk = hw.read_trackd_state();
+		let health = trk.wans || {};
+		let netifd = hw.read_netifd_interfaces();
+		let app_cat = catalog_mod.load_app_catalog();
+		let sd_info = catalog_mod.resolve_wan_split_dns(compiled, netifd, health);
+		let dm = catalog_mod.render_dnsmasq_nftset_conf(compiled, cfg, app_cat, sd_info, health);
+		apply_nft_ruleset(compiled, cfg, health, true, trk.pools || {}, {
+			catalog: app_cat,
+			split_dns_pins: dm.output_pins
+		});
+	}
+	res.isps = catalog_mod.inspect_isp_db();
+	print(sprintf('%J\n', res));
 	exit(res.ok ? 0 : 1);
 }
 
 if (cmd == 'apply') {
 	if (!cfg.global.enabled) {
 		remove_nft_ruleset();
+		cleanup_dnsmasq_conf(u);
 		clear_managed_ip_rules();
 		clear_managed_main_routes();
 		cleanup_uci_managed(u, true);
@@ -621,7 +845,14 @@ if (cmd == 'apply') {
 	let health = trk.wans || {};
 	let prt = trk.pools || {};
 	let netifd = hw.read_netifd_interfaces();
-	let nft_res = apply_nft_ruleset(compiled, cfg, health, true, prt);
+	let app_cat = catalog_mod.load_app_catalog();
+	let sd_info = catalog_mod.resolve_wan_split_dns(compiled, netifd, health);
+	let dm = catalog_mod.render_dnsmasq_nftset_conf(compiled, cfg, app_cat, sd_info, health);
+	let nft_res = apply_nft_ruleset(compiled, cfg, health, true, prt, {
+		catalog: app_cat,
+		split_dns_pins: dm.output_pins
+	});
+	let dm_res = write_dnsmasq_conf(u, dm);
 	let rules = apply_ip_rules(compiled, netifd);
 	sync_main_default_routes(compiled, netifd, health);
 	apply_isolated_ports(compiled);
@@ -631,6 +862,7 @@ if (cmd == 'apply') {
 		enabled: true,
 		warnings: compiled.warnings,
 		nft: nft_res,
+		dnsmasq: dm_res,
 		ip_rules_count: length(rules),
 		devices_count: length(compiled.plan.devices),
 		interfaces_count: length(compiled.plan.interfaces)

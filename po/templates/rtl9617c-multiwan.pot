@@ -1326,3 +1326,198 @@ msgstr ""
 
 msgid "active rules"
 msgstr ""
+
+msgid "202.96.128.86 (blank = auto ISP Peer DNS)"
+msgstr ""
+
+msgid "4. Built-in China ISP CIDR Database"
+msgstr ""
+
+msgid "5 offline ISP CIDR databases"
+msgstr ""
+
+msgid "5. Custom CIDR IP-Sets"
+msgstr ""
+
+msgid "All Categories"
+msgstr ""
+
+msgid "App Catalog, ISP & Split DNS"
+msgstr ""
+
+msgid "Application Signatures & Custom Domains (dnsmasq --nftset)"
+msgstr ""
+
+msgid "Apps:"
+msgstr ""
+
+msgid "Bilibili / Game to Line 1"
+msgstr ""
+
+msgid "CERNET"
+msgstr ""
+
+msgid "Cats:"
+msgstr ""
+
+msgid "China Mobile (CMCC)"
+msgstr ""
+
+msgid "China Telecom (CT)"
+msgstr ""
+
+msgid "China Unicom (CU)"
+msgstr ""
+
+msgid "Combine dynamic sliding-timeout Session Persistence, 378-app & wildcard domain rules with Per-WAN Split DNS, built-in China ISP CIDRs, and P2P aggregation at 0% CPU FE hardware offload."
+msgstr ""
+
+msgid "Custom Destination IP-Set"
+msgstr ""
+
+msgid "Custom Domain Suffixes (one per line, matches subdomains automatically)"
+msgstr ""
+
+msgid "Destination ISP (Built-in CIDR)"
+msgstr ""
+
+msgid "Dom:"
+msgstr ""
+
+msgid "Domain"
+msgstr ""
+
+msgid "Downloading and validating latest BGP/APNIC CIDR prefixes..."
+msgstr ""
+
+msgid "Dynamic Domain IP TTL (s)"
+msgstr ""
+
+msgid "Generated dnsmasq nftset & Per-WAN Split DNS (90-rtl9617c-multiwan.conf)"
+msgstr ""
+
+msgid "IPTV tbl 108"
+msgstr ""
+
+msgid "IPv4 CIDR Entries (overrides built-in baseline for "
+msgstr ""
+
+msgid "ISP CIDR database updated successfully."
+msgstr ""
+
+msgid "ISP CIDR update failed (offline built-in pack remains active)."
+msgstr ""
+
+msgid "ISP Database"
+msgstr ""
+
+msgid "Import Custom CIDR List"
+msgstr ""
+
+msgid "Import failed"
+msgstr ""
+
+msgid "Imported "
+msgstr ""
+
+msgid "Mainland China (CN)"
+msgstr ""
+
+msgid "Manual Import"
+msgstr ""
+
+msgid "Missing"
+msgstr ""
+
+msgid "Multi-WAN Pools, App/Domain Rules & ISP Databases"
+msgstr ""
+
+msgid "No built-in ISP CIDR files found."
+msgstr ""
+
+msgid "No custom IP-Sets defined yet. Use the built-in ISP databases above or add custom CIDR blocks for company/server subnets."
+msgstr ""
+
+msgid "No matching applications."
+msgstr ""
+
+msgid "Offline Built-in"
+msgstr ""
+
+msgid "Offline aggregated China Telecom / Unicom / Mobile / CERNET / Mainland China prefixes ready out of the box. Reference any ISP directly inside a steering rule above; sets load on-demand into nftables interval tables."
+msgstr ""
+
+msgid "PON, IPTV v2 & trackd"
+msgstr ""
+
+msgid "Per-WAN Split DNS"
+msgstr ""
+
+msgid "Per-WAN Split DNS (Prevent Shared CDN IP Collisions)"
+msgstr ""
+
+msgid "Per-WAN Split DNS IPv4 (Anti-Shared-CDN)"
+msgstr ""
+
+msgid "Pick Specific Applications"
+msgstr ""
+
+msgid "Prefixes"
+msgstr ""
+
+msgid "Quick-Select Whole App Categories"
+msgstr ""
+
+msgid "Remove"
+msgstr ""
+
+msgid "Reset"
+msgstr ""
+
+msgid "Save Custom CIDRs"
+msgstr ""
+
+msgid "Search apps by name or domain (e.g. Steam, bilibili)..."
+msgstr ""
+
+msgid "Smart Session Persistence, App Signatures & ISP Steering"
+msgstr ""
+
+msgid "Source"
+msgstr ""
+
+msgid "Split DNS queries"
+msgstr ""
+
+msgid "Update All ISPs Online"
+msgstr ""
+
+msgid "Update Online"
+msgstr ""
+
+msgid "Updated"
+msgstr ""
+
+msgid "Updated / Custom"
+msgstr ""
+
+msgid "Updating ISP CIDR Database"
+msgstr ""
+
+msgid "When targeting a single WAN with Per-WAN Split DNS enabled, dnsmasq resolves these domains directly via that WAN's ISP DNS so Telecom/Unicom/Mobile CDN edge IPs stay physically separated with 0% CPU FE hardware offload."
+msgstr ""
+
+msgid "apps (Built-in)"
+msgstr ""
+
+msgid "apps (QoS v2)"
+msgstr ""
+
+msgid "cached IPs"
+msgstr ""
+
+msgid "prefixes"
+msgstr ""
+
+msgid "prefixes for "
+msgstr ""

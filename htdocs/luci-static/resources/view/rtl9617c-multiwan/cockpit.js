@@ -123,7 +123,7 @@ return view.extend({
 		].concat(presentPorts.map(function(p) { return E('option', { 'value': p }, p); })));
 		var fSrcIp = E('input', { 'type': 'text', 'value': '192.168.1.100', 'placeholder': '192.168.1.100' });
 		var fSrcMac = E('input', { 'type': 'text', 'value': '', 'placeholder': 'aa:bb:cc:dd:ee:ff (optional)' });
-		var fDst = E('input', { 'type': 'text', 'value': '223.5.5.5', 'placeholder': '223.5.5.5 / www.baidu.com / 198.18.0.1' });
+		var fDst = E('input', { 'type': 'text', 'value': '223.5.5.5', 'placeholder': 'bilibili.com / 114.114.114.114 / 198.18.0.1' });
 		var fProto = E('select', {}, [
 			E('option', { 'value': 'tcp', 'selected': 'selected' }, 'TCP'),
 			E('option', { 'value': 'udp' }, 'UDP'),
@@ -166,7 +166,9 @@ return view.extend({
 					E('div', { 'class': 'mw-alert is-' + tone }, [
 						E('strong', {}, headline),
 						res.resolved_from ? E('div', { 'class': 'mw-mono', 'style': 'margin-top:4px;font-size:11px' },
-							res.resolved_from + ' -> ' + res.dst_ip) : ''
+							res.resolved_from + ' -> ' + res.dst_ip)
+							: (res.dst_domain ? E('div', { 'class': 'mw-mono', 'style': 'margin-top:4px;font-size:11px' },
+								_('Domain') + ': ' + res.dst_domain) : '')
 					])
 				];
 				if (res.trace && res.trace.length) {
@@ -544,9 +546,11 @@ return view.extend({
 		]);
 
 		/* 4. Policy Rule Hit Leaderboard */
+		var domCounts = tNft.dom_set_counts || {};
 		var ruleRows = (cfg.rules || []).map(function(r) {
 			var rc = (tNft.rule_counters && tNft.rule_counters[r.id]) || { packets: 0, bytes: 0, rejected: false };
-			return { rule: r, packets: rc.packets || 0, bytes: rc.bytes || 0, rejected: !!rc.rejected };
+			var dc = domCounts[r.id] ? (domCounts[r.id].total || 0) : 0;
+			return { rule: r, packets: rc.packets || 0, bytes: rc.bytes || 0, rejected: !!rc.rejected, domIps: dc };
 		});
 		ruleRows.sort(function(a, b) { return b.bytes - a.bytes || b.packets - a.packets; });
 		var ruleCard = E('div', { 'class': 'mw-card' }, [
@@ -576,8 +580,17 @@ return view.extend({
 					])),
 					E('tbody', {}, ruleRows.map(function(it) {
 						var r = it.rule;
+						var metaBadges = [];
+						if (r.match_isp)
+							metaBadges.push(mw.badge('ISP:' + r.match_isp.toUpperCase(), 'info'));
+						if (it.domIps > 0)
+							metaBadges.push(mw.badge(it.domIps + ' ' + _('cached IPs'), 'good'));
 						return E('tr', {}, [
-							E('td', {}, [ E('strong', {}, r.name || r.id), E('div', { 'class': 'mw-mono', 'style': 'color:var(--mw-muted)' }, r.id) ]),
+							E('td', {}, [
+								E('strong', {}, r.name || r.id),
+								E('div', { 'class': 'mw-mono', 'style': 'color:var(--mw-muted)' }, r.id),
+								metaBadges.length ? E('div', { 'style': 'display:flex;gap:4px;flex-wrap:wrap;margin-top:3px' }, metaBadges) : ''
+							]),
 							E('td', {}, mw.badge(r.target || '-', 'accent')),
 							E('td', {}, r.on_offline === 'reject' ? mw.badge(_('Strict Reject'), 'danger') : mw.badge(_('Fallback'), '')),
 							E('td', { 'class': 'mw-mono' }, mw.fmtCount(it.packets)),
@@ -593,6 +606,11 @@ return view.extend({
 
 		/* 5. Ecosystem & Transparent Proxy Zero-Conflict Synergy Card */
 		var proxyDet = (proxy.detected && proxy.detected.length) ? proxy.detected.join(', ') : _('None Detected');
+		var appSum = (st && st.app_catalog_summary) || {};
+		var splitDnsPkts = 0;
+		Object.keys(tNft.split_dns_counters || {}).forEach(function(sid) {
+			splitDnsPkts += (tNft.split_dns_counters[sid].packets || 0);
+		});
 		var synergyCard = E('div', { 'class': 'mw-card' }, [
 			E('div', { 'class': 'mw-card-head' }, [
 				E('h3', { 'class': 'mw-card-title' }, _('RTL9617C Ecosystem & Transparent Proxy Synergy')),
@@ -613,21 +631,27 @@ return view.extend({
 					E('div', { 'class': 'mw-kpi-sub' }, _('Skips lower-16-bit proxy marks, TUN interfaces, and Fake-IP 198.18.0.0/15'))
 				]),
 				E('div', { 'class': 'mw-port-box' }, [
+					E('div', { 'class': 'mw-kpi-label' }, _('App Catalog, ISP & Split DNS')),
+					E('div', {}, [
+						mw.badge((appSum.app_count || 0) + ' ' + (appSum.source_kind === 'qos_v2' ? _('apps (QoS v2)') : _('apps (Built-in)')), 'info'),
+						' ',
+						mw.badge((tSum.dom_set_total || 0) + ' ' + _('cached IPs'), 'good')
+					]),
+					E('div', { 'class': 'mw-kpi-sub' }, _('Split DNS queries') + ': ' + mw.fmtCount(splitDnsPkts) + ' · ' + _('5 offline ISP CIDR databases'))
+				]),
+				E('div', { 'class': 'mw-port-box' }, [
 					E('div', { 'class': 'mw-kpi-label' }, _('ctmark Bit-Slice Isolation')),
 					E('div', { 'class': 'mw-mono' }, 'QoS: 0xff000000 | MWAN: 0x00ff0000 | Proxy: 0x0000ffff'),
 					E('div', { 'class': 'mw-kpi-sub' }, qos.dpi_loaded ? _('DPI module active alongside policy steering') : _('Zero-conflict mark mask ready for QoS v2 & DPI'))
 				]),
 				E('div', { 'class': 'mw-port-box' }, [
-					E('div', { 'class': 'mw-kpi-label' }, _('PON & IPTV v2 Coordination')),
-					E('div', { 'class': 'mw-mono' },
-						(pon.dev || 'pon0') + ' ' + (pon.carrier ? 'UP' : 'DOWN') +
-						((st.iptv_v2 && st.iptv_v2.installed) ? (' · IPTV: ' + st.iptv_v2.mode) : '')),
-					E('div', { 'class': 'mw-kpi-sub' }, _('Table 108 reserved for IPTV v2; Multi-WAN uses 120-149'))
-				]),
-				E('div', { 'class': 'mw-port-box' }, [
-					E('div', { 'class': 'mw-kpi-label' }, _('Health & Telemetry Daemon (trackd)')),
-					E('div', {}, mw.badge(trk.running ? _('Running') : _('Stopped'), trk.running ? 'good' : '')),
-					E('div', { 'class': 'mw-kpi-sub' }, _('Last telemetry') + ': ' + mw.fmtTimestamp((tel && tel.updated) || trk.updated))
+					E('div', { 'class': 'mw-kpi-label' }, _('PON, IPTV v2 & trackd')),
+					E('div', {}, [
+						mw.badge(trk.running ? _('Running') : _('Stopped'), trk.running ? 'good' : ''),
+						' ',
+						E('span', { 'class': 'mw-mono' }, (pon.dev || 'pon0') + ' ' + (pon.carrier ? 'UP' : 'DOWN'))
+					]),
+					E('div', { 'class': 'mw-kpi-sub' }, _('Last telemetry') + ': ' + mw.fmtTimestamp((tel && tel.updated) || trk.updated) + ' · ' + _('IPTV tbl 108'))
 				])
 			])
 		]);

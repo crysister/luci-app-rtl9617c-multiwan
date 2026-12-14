@@ -7,6 +7,7 @@ import * as topo from 'rtl9617c.multiwan_topo';
 import * as nft from 'rtl9617c.multiwan_nft';
 import * as hw from 'rtl9617c.multiwan_hw';
 import * as track from 'rtl9617c.multiwan_track';
+import * as catalog from 'rtl9617c.multiwan_catalog';
 
 let passed = 0, failed = 0;
 
@@ -956,6 +957,186 @@ let sim_rej = nft.simulate_route_decision(c_v2, cfg_v2, { wan1: { status: 'onlin
 	family: 'ipv4', src_ip: '192.168.1.50', dst_ip: '1.1.1.1', proto: 'tcp', dst_port: 443
 });
 assert_eq('v2_sim_strict_reject', sim_rej.action, 'reject');
+
+/* ---- Section 12: Stage 2 (v2.1.0) App Catalog, Domain nftset, Per-WAN Split DNS & ISP CIDR Pack ---- */
+
+/* 12.1 Domain validation, matching & redundant subdomain pruning */
+assert_eq('v21_dom_strip_wildcard', catalog.valid_domain('*.Bilibili.COM.'), 'bilibili.com');
+assert_eq('v21_dom_strip_prefix', catalog.valid_domain('domain:pvp.qq.com'), 'pvp.qq.com');
+assert_eq('v21_dom_reject_ip', catalog.valid_domain('1.2.3.4'), null);
+assert_eq('v21_dom_reject_metachar', catalog.valid_domain('a.com;rm -rf /'), null);
+assert_eq('v21_dom_reject_single_label', catalog.valid_domain('localhost'), null);
+assert_true('v21_dom_match_exact', catalog.domain_matches('qq.com', 'qq.com'));
+assert_true('v21_dom_match_sub', catalog.domain_matches('pvp.qq.com', 'qq.com'));
+assert_true('v21_dom_no_partial_match', !catalog.domain_matches('fakeqq.com', 'qq.com'));
+
+let pruned = catalog.prune_redundant_domains(['pvp.qq.com', 'qq.com', 'a.b.qq.com', 'bilibili.com']);
+assert_eq('v21_prune_len', length(pruned), 2);
+assert_eq('v21_prune_0', pruned[0], 'bilibili.com');
+assert_eq('v21_prune_1', pruned[1], 'qq.com');
+
+/* 12.2 Non-overlapping port range merging */
+let merged_ports = catalog.merge_port_ranges(['2000-2100', '2050', '2101', '80', '80', '17000-17005', '17003-17010']);
+assert_eq('v21_merge_ports_str', join(',', merged_ports), '80,2000-2101,17000-17010');
+
+/* 12.3 Fallback app catalog & built-in offline ISP CIDR pack */
+let fallback_cat = catalog.load_app_catalog('/nonexistent/app_signatures.json');
+assert_eq('v21_fallback_source', fallback_cat.source_kind, 'fallback');
+assert_true('v21_fallback_has_apps', fallback_cat.app_count >= 25);
+assert_true('v21_fallback_has_10_cats', length(fallback_cat.categories) == 10);
+
+let isp_opts = { builtin_dir: 'root/usr/share/rtl9617c-multiwan/isp', custom_dir: '/nonexistent/isp' };
+let isp_list = catalog.inspect_isp_db(isp_opts);
+assert_eq('v21_isp_5_packs', length(isp_list), 5);
+let ct_pack = catalog.load_isp_entries('ct', isp_opts);
+let cu_pack = catalog.load_isp_entries('cu', isp_opts);
+let cm_pack = catalog.load_isp_entries('cm', isp_opts);
+let cer_pack = catalog.load_isp_entries('cernet', isp_opts);
+let cn_pack = catalog.load_isp_entries('cn', isp_opts);
+assert_true('v21_isp_ct_count', ct_pack.source == 'builtin' && ct_pack.count > 2000);
+assert_true('v21_isp_cu_count', cu_pack.source == 'builtin' && cu_pack.count > 1500);
+assert_true('v21_isp_cm_count', cm_pack.source == 'builtin' && cm_pack.count > 800);
+assert_true('v21_isp_cernet_count', cer_pack.source == 'builtin' && cer_pack.count > 50);
+assert_true('v21_isp_cn_count', cn_pack.source == 'builtin' && cn_pack.count > 3000);
+
+/* 12.4 Topology validation for Stage 2 fields */
+let cfg_v21_bad = {
+	global: { enabled: true, uplink_dev: 'pon0' },
+	services: [
+		{ id: 'wan1', enabled: true, type: 'internet', mode: 'pppoe', vid: '41', split_dns: 'not_an_ip' },
+		{ id: 'wan2', enabled: true, type: 'internet', mode: 'pppoe', vid: '42', split_dns: '202.106.0.20' }
+	],
+	port_binds: [],
+	pools: [],
+	rules: [
+		{ id: 'r_bad_isp', enabled: true, family: 'ipv4', match_isp: 'mars', target: 'wan2' },
+		{ id: 'r_isp_v6', enabled: true, family: 'ipv6', match_isp: 'ct', target: 'wan2' },
+		{ id: 'r_bad_dom', enabled: true, family: 'ipv4', match_domains: ['1.2.3.4'], target: 'wan2' }
+	],
+	ipsets: []
+};
+let c_v21_bad = topo.compile_topology(cfg_v21_bad, base_env);
+assert_true('v21_bad_compile_fails', !c_v21_bad.ok);
+assert_true('v21_err_bad_split_dns', has_code(c_v21_bad.errors, 'BAD_SPLIT_DNS'));
+assert_true('v21_err_bad_isp', has_code(c_v21_bad.errors, 'BAD_RULE_ISP'));
+assert_true('v21_err_isp_v6', has_code(c_v21_bad.errors, 'RULE_ISP_FAMILY_MISMATCH'));
+assert_true('v21_err_bad_domain', has_code(c_v21_bad.errors, 'BAD_RULE_DOMAIN'));
+
+/* 12.5 Per-WAN Split DNS resolution (auto-dedup secondary DNS + conflict detection) */
+let cfg_v21 = {
+	global: { enabled: true, uplink_dev: 'pon0', default_pool: 'main_sp', proxy_compat: true },
+	services: [
+		{ id: 'wan1', enabled: true, name: 'Telecom', type: 'internet', mode: 'pppoe', vid: '41', split_dns: '202.96.128.86', weight: 2, priority: 10 },
+		{ id: 'wan2', enabled: true, name: 'Unicom', type: 'internet', mode: 'pppoe', vid: '42', weight: 1, priority: 20 },
+		{ id: 'wan3', enabled: true, name: 'Unicom2', type: 'internet', mode: 'pppoe', vid: '43', weight: 1, priority: 30 }
+	],
+	port_binds: [],
+	pools: [
+		{ id: 'main_sp', enabled: true, name: 'Main', policy: 'src_dst_sticky', members: ['wan1:10:2', 'wan2:20:1'], fallback: 'default' }
+	],
+	rules: [
+		{ id: 'r_bili', enabled: true, name: 'Bilibili CT', family: 'both', match_apps: ['oaf_bilibili'], match_domains: ['*.iqiyi.com'], split_dns: true, dom_timeout: 1800, target: 'wan1' },
+		{ id: 'r_pubg', enabled: true, name: 'Peacekeeper CU', family: 'ipv4', match_apps: ['12001'], split_dns: true, target: 'wan2' },
+		{ id: 'r_ct_isp', enabled: true, name: 'Telecom ISP', family: 'ipv4', match_isp: 'ct', target: 'wan1' },
+		{ id: 'r_pool_dom', enabled: true, name: 'Pool Video', family: 'ipv4', match_domains: ['youku.com'], split_dns: true, target: 'pool:main_sp' }
+	],
+	ipsets: []
+};
+let c_v21 = topo.compile_topology(cfg_v21, base_env);
+assert_true('v21_compile_ok', c_v21.ok);
+
+let fake_netifd = {
+	mwan_wan1: { up: true, dns_servers: ['202.96.134.133'] },
+	mwan_wan2: { up: true, dns_servers: ['202.106.0.20', '202.106.196.115'] },
+	mwan_wan3: { up: true, dns_servers: ['202.106.0.20', '202.106.196.115'] }
+};
+let sd_online = catalog.resolve_wan_split_dns(c_v21, fake_netifd, { wan1: { status: 'online' }, wan2: { status: 'online' }, wan3: { status: 'online' } });
+assert_eq('v21_sd_wan1_explicit', sd_online.by_svc.wan1.ip, '202.96.128.86');
+assert_eq('v21_sd_wan1_source', sd_online.by_svc.wan1.source, 'split_dns');
+assert_eq('v21_sd_wan2_peerdns', sd_online.by_svc.wan2.ip, '202.106.0.20');
+assert_eq('v21_sd_wan3_dedups_secondary', sd_online.by_svc.wan3.ip, '202.106.196.115');
+assert_eq('v21_sd_no_conflicts', length(sd_online.conflicts), 0);
+
+/* 12.6 dnsmasq 2.93 --nftset + Per-WAN Split DNS conf rendering */
+let dm_online = catalog.render_dnsmasq_nftset_conf(c_v21, cfg_v21, fallback_cat, sd_online, { wan1: { status: 'online' }, wan2: { status: 'online' } });
+assert_true('v21_dm_has_entries', dm_online.has_entries);
+assert_true('v21_dm_nftset_v4_v6', index(dm_online.conf, '4#inet#rtl9617c_mwan#mwan_dom_r_bili_v4,6#inet#rtl9617c_mwan#mwan_dom_r_bili_v6') >= 0);
+assert_true('v21_dm_server_split_wan1', index(dm_online.conf, 'server=/b23.tv/bilibili.com/bilivideo.com/hdslb.com/iqiyi.com/202.96.128.86') >= 0);
+assert_true('v21_dm_pool_rule_no_server', index(dm_online.conf, 'server=/youku.com/') < 0);
+assert_true('v21_dm_pool_rule_has_nftset', index(dm_online.conf, 'nftset=/youku.com/4#inet#rtl9617c_mwan#mwan_dom_r_pool_dom_v4') >= 0);
+assert_eq('v21_dm_output_pin_count', length(dm_online.output_pins), 1);
+assert_eq('v21_dm_output_pin_ip', dm_online.output_pins[0].ip, '202.96.128.86');
+
+/* When wan1 goes offline (fallback mode), Split DNS server= & output_pin are omitted so DNS never hangs */
+let dm_wan1_off = catalog.render_dnsmasq_nftset_conf(c_v21, cfg_v21, fallback_cat, sd_online, { wan1: { status: 'offline' }, wan2: { status: 'online' } });
+assert_true('v21_dm_offline_omits_server', index(dm_wan1_off.conf, '202.96.128.86') < 0);
+assert_eq('v21_dm_offline_omits_pin', length(dm_wan1_off.output_pins), 0);
+
+/* 12.7 nftables ruleset rendering for Stage 2 sets, port-only app, ISP set, Split DNS output pin & hot-reload */
+let nft_v21_full = nft.render_nft_ruleset(c_v21, cfg_v21, { wan1: { status: 'online' }, wan2: { status: 'online' } }, {
+	hot_reload: false,
+	catalog: fallback_cat,
+	isp_entries: { ct: ['114.114.0.0/16', '202.96.0.0/16'] },
+	split_dns_pins: dm_online.output_pins
+});
+assert_true('v21_nft_dom_v4_set', index(nft_v21_full, 'set mwan_dom_r_bili_v4') >= 0);
+assert_true('v21_nft_dom_v6_set', index(nft_v21_full, 'set mwan_dom_r_bili_v6') >= 0);
+assert_true('v21_nft_isp_ct_set', index(nft_v21_full, 'set mwan_isp_ct_v4') >= 0);
+assert_true('v21_nft_isp_automerge', index(nft_v21_full, 'auto-merge') >= 0);
+assert_true('v21_nft_rule_dom_v4', index(nft_v21_full, 'ip daddr @mwan_dom_r_bili_v4 counter goto mark_wan1 comment "rtl9617c-mwan:rule:r_bili"') >= 0);
+assert_true('v21_nft_rule_dom_v6', index(nft_v21_full, 'ip6 daddr @mwan_dom_r_bili_v6 counter goto mark_wan1 comment "rtl9617c-mwan:rule:r_bili"') >= 0);
+assert_true('v21_nft_rule_port_only_tcp', index(nft_v21_full, 'tcp dport { 17500, 31003 } counter goto mark_wan2 comment "rtl9617c-mwan:rule:r_pubg"') >= 0);
+assert_true('v21_nft_rule_port_only_udp', index(nft_v21_full, 'udp dport { 17000, 17005, 17777, 18301 } counter goto mark_wan2 comment "rtl9617c-mwan:rule:r_pubg"') >= 0);
+assert_true('v21_nft_rule_isp_ct', index(nft_v21_full, 'ip daddr @mwan_isp_ct_v4 counter goto mark_wan1 comment "rtl9617c-mwan:rule:r_ct_isp"') >= 0);
+assert_true('v21_nft_output_split_dns', index(nft_v21_full, 'ip daddr 202.96.128.86 meta l4proto { udp, tcp } th dport 53 counter goto mark_wan1 comment "rtl9617c-mwan:split_dns:wan1"') >= 0);
+
+let nft_v21_hot = nft.render_nft_ruleset(c_v21, cfg_v21, { wan1: { status: 'online' }, wan2: { status: 'online' } }, {
+	hot_reload: true,
+	catalog: fallback_cat,
+	isp_entries: { ct: ['114.114.0.0/16'] },
+	split_dns_pins: dm_online.output_pins
+});
+assert_true('v21_hot_flushes_static_isp_set', index(nft_v21_hot, 'flush set inet rtl9617c_mwan mwan_isp_ct_v4') >= 0);
+assert_true('v21_hot_preserves_dynamic_dom_set', index(nft_v21_hot, 'flush set inet rtl9617c_mwan mwan_dom_r_bili_v4') < 0);
+
+/* 12.8 Telemetry parser for Stage 2 dynamic domain sets, ISP sets & Split DNS counters */
+let sample_v21_json = sprintf('%J', {
+	nftables: [
+		{ rule: { comment: 'rtl9617c-mwan:split_dns:wan1', expr: [{ counter: { packets: 19, bytes: 1420 } }] } },
+		{ set: { name: 'mwan_dom_r_bili_v4', elem: [{ elem: { val: '119.29.10.20', timeout: 1800, expires: 1500 } }] } },
+		{ set: { name: 'mwan_isp_ct_v4', elem: ['114.114.0.0/16', '202.96.0.0/16'] } }
+	]
+});
+let nt21 = hw.parse_nft_telemetry_json(sample_v21_json, { include_entries: true });
+assert_eq('v21_tel_split_dns_pkts', nt21.split_dns_counters.wan1.packets, 19);
+assert_eq('v21_tel_dom_set_cnt', nt21.dom_set_counts.r_bili.v4, 1);
+assert_true('v21_tel_dom_set_ip_indexed', !!nt21.dom_set_ips.r_bili['119.29.10.20']);
+assert_eq('v21_tel_isp_set_cnt', nt21.isp_set_counts.ct, 2);
+
+/* 12.9 Route Simulator for Stage 2 Domain, Live @mwan_dom IP, App Port & ISP CIDR */
+let sim_dom = nft.simulate_route_decision(c_v21, cfg_v21, { wan1: { status: 'online' }, wan2: { status: 'online' } }, {}, {}, {
+	family: 'ipv4', src_ip: '192.168.1.10', dst_ip: '119.29.10.20', dst_domain: 'api.bilibili.com', proto: 'tcp', dst_port: 443
+}, { catalog: fallback_cat, split_dns_info: sd_online });
+assert_eq('v21_sim_domain_rule', sim_dom.matched_rule, 'r_bili');
+assert_eq('v21_sim_domain_egress', sim_dom.egress.service_id, 'wan1');
+assert_true('v21_sim_domain_split_dns_trace', index(join('\n', sim_dom.trace), 'Per-WAN Split DNS active') >= 0);
+
+let sim_dom_ip = nft.simulate_route_decision(c_v21, cfg_v21, { wan1: { status: 'online' }, wan2: { status: 'online' } }, {}, {}, {
+	family: 'ipv4', src_ip: '192.168.1.10', dst_ip: '119.29.10.20', proto: 'tcp', dst_port: 443
+}, { catalog: fallback_cat, dom_set_ips: nt21.dom_set_ips });
+assert_eq('v21_sim_live_dom_ip', sim_dom_ip.matched_rule, 'r_bili');
+
+let sim_pubg = nft.simulate_route_decision(c_v21, cfg_v21, { wan1: { status: 'online' }, wan2: { status: 'online' } }, {}, {}, {
+	family: 'ipv4', src_ip: '192.168.1.10', dst_ip: '120.55.1.1', proto: 'udp', dst_port: 17005
+}, { catalog: fallback_cat, isp_entries: { ct: ['114.114.0.0/16'] } });
+assert_eq('v21_sim_port_only_app', sim_pubg.matched_rule, 'r_pubg');
+assert_eq('v21_sim_port_only_egress', sim_pubg.egress.service_id, 'wan2');
+
+let sim_isp = nft.simulate_route_decision(c_v21, cfg_v21, { wan1: { status: 'online' }, wan2: { status: 'online' } }, {}, {}, {
+	family: 'ipv4', src_ip: '192.168.1.10', dst_ip: '114.114.114.114', proto: 'tcp', dst_port: 443
+}, { catalog: fallback_cat, isp_entries: { ct: ['114.114.0.0/16'] } });
+assert_eq('v21_sim_isp_ct', sim_isp.matched_rule, 'r_ct_isp');
+assert_eq('v21_sim_isp_egress', sim_isp.egress.service_id, 'wan1');
 
 print(sprintf('test_multiwan.uc: %d passed, %d failed\n', passed, failed));
 exit(failed == 0 ? 0 : 1);

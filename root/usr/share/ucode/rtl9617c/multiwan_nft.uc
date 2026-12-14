@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// nftables & policy routing generator for RTL9617C Multi-WAN v2.0
+// nftables & policy routing generator for RTL9617C Multi-WAN v2.1
 // (ctmark 0x00ff0000 isolated from qos-v2 0xff000000 and transparent proxies 0x0000ffff).
 'use strict';
 
 import * as topo from 'rtl9617c.multiwan_topo';
+import * as catalog_mod from 'rtl9617c.multiwan_catalog';
 
 export const NFT_TABLE_NAME = 'rtl9617c_mwan';
 
@@ -154,9 +155,11 @@ export function resolve_pool_active(pool, svc_by_id, health_map, pool_runtime) {
 	return candidates;
 }
 
-function build_rule_expr(rule, ipsets) {
+function build_rule_expr(rule, ipsets, opts) {
+	let o = opts || {};
 	let exprs = [];
 	let fam = rule.family || 'ipv4';
+	let has_family_expr = false;
 
 	if (rule.in_port && rule.in_port != '')
 		push(exprs, sprintf('iifname "%s"', rule.in_port));
@@ -165,6 +168,7 @@ function build_rule_expr(rule, ipsets) {
 		push(exprs, sprintf('ether saddr %s', lc(rule.src_mac)));
 
 	if (rule.src_ip && rule.src_ip != '') {
+		has_family_expr = true;
 		if (fam == 'ipv6')
 			push(exprs, sprintf('ip6 saddr %s', rule.src_ip));
 		else
@@ -172,6 +176,7 @@ function build_rule_expr(rule, ipsets) {
 	}
 
 	if (rule.dst_ip && rule.dst_ip != '') {
+		has_family_expr = true;
 		if (fam == 'ipv6')
 			push(exprs, sprintf('ip6 daddr %s', rule.dst_ip));
 		else
@@ -180,46 +185,87 @@ function build_rule_expr(rule, ipsets) {
 
 	if (rule.dst_ipset && rule.dst_ipset != '' && ipsets && exists(ipsets, rule.dst_ipset)) {
 		let iset = ipsets[rule.dst_ipset];
+		has_family_expr = true;
 		if (iset.family == 'ipv6')
 			push(exprs, sprintf('ip6 daddr @mwan_set_%s', iset.id));
 		else
 			push(exprs, sprintf('ip daddr @mwan_set_%s', iset.id));
 	}
 
-	let proto = rule.proto || 'any';
-	let dport = topo.valid_port_spec(rule.dst_port || '');
-	if (proto == 'tcp') {
-		if (dport && dport != '')
-			push(exprs, sprintf('tcp dport { %s }', dport));
-		else
-			push(exprs, 'meta l4proto tcp');
-	} else if (proto == 'udp') {
-		if (dport && dport != '')
-			push(exprs, sprintf('udp dport { %s }', dport));
-		else
-			push(exprs, 'meta l4proto udp');
-	} else if (proto == 'tcpudp') {
-		if (dport && dport != '')
-			push(exprs, sprintf('meta l4proto { tcp, udp } th dport { %s }', dport));
-		else
-			push(exprs, 'meta l4proto { tcp, udp }');
-	} else if (proto == 'icmp') {
-		if (fam == 'ipv6')
-			push(exprs, 'meta l4proto ipv6-icmp');
-		else if (fam == 'both')
-			push(exprs, 'meta l4proto { icmp, ipv6-icmp }');
-		else
-			push(exprs, 'meta l4proto icmp');
+	let risp = lc(trim('' + (rule.match_isp ?? '')));
+	if (risp != '' && index(topo.VALID_ISPS, risp) >= 0) {
+		has_family_expr = true;
+		push(exprs, sprintf('ip daddr @mwan_isp_%s_v4', risp));
 	}
 
-	if (fam == 'ipv4' && (!rule.src_ip || rule.src_ip == '') && (!rule.dst_ip || rule.dst_ip == '') &&
-	    (!rule.dst_ipset || rule.dst_ipset == ''))
-		unshift(exprs, 'meta nfproto ipv4');
-	else if (fam == 'ipv6' && (!rule.src_ip || rule.src_ip == '') && (!rule.dst_ip || rule.dst_ip == '') &&
-	         (!rule.dst_ipset || rule.dst_ipset == ''))
-		unshift(exprs, 'meta nfproto ipv6');
+	if (!o.skip_l4) {
+		let proto = rule.proto || 'any';
+		let dport = topo.valid_port_spec(rule.dst_port || '');
+		if (proto == 'tcp') {
+			if (dport && dport != '')
+				push(exprs, sprintf('tcp dport { %s }', dport));
+			else
+				push(exprs, 'meta l4proto tcp');
+		} else if (proto == 'udp') {
+			if (dport && dport != '')
+				push(exprs, sprintf('udp dport { %s }', dport));
+			else
+				push(exprs, 'meta l4proto udp');
+		} else if (proto == 'tcpudp') {
+			if (dport && dport != '')
+				push(exprs, sprintf('meta l4proto { tcp, udp } th dport { %s }', dport));
+			else
+				push(exprs, 'meta l4proto { tcp, udp }');
+		} else if (proto == 'icmp') {
+			if (fam == 'ipv6')
+				push(exprs, 'meta l4proto ipv6-icmp');
+			else if (fam == 'both')
+				push(exprs, 'meta l4proto { icmp, ipv6-icmp }');
+			else
+				push(exprs, 'meta l4proto icmp');
+		}
+	}
+
+	if (!o.omit_nfproto && !has_family_expr) {
+		if (fam == 'ipv4')
+			unshift(exprs, 'meta nfproto ipv4');
+		else if (fam == 'ipv6')
+			unshift(exprs, 'meta nfproto ipv6');
+	}
 
 	return join(' ', exprs);
+}
+
+function append_elements_block(lines, entries) {
+	if (!entries || length(entries) == 0)
+		return;
+	if (length(entries) <= 12) {
+		push(lines, sprintf('\t\telements = { %s }', join(', ', entries)));
+		return;
+	}
+	push(lines, '\t\telements = {');
+	let chunk = 16;
+	for (let i = 0; i < length(entries); i += chunk) {
+		let sl = slice(entries, i, i + chunk);
+		let comma = (i + chunk < length(entries)) ? ',' : '';
+		push(lines, sprintf('\t\t\t%s%s', join(', ', sl), comma));
+	}
+	push(lines, '\t\t}');
+}
+
+function rule_has_v4_only_filter(rule, ipsets) {
+	let fam = rule.family || 'ipv4';
+	if (fam == 'ipv4')
+		return true;
+	if (lc(trim('' + (rule.match_isp ?? ''))) != '')
+		return true;
+	if (rule.src_ip && rule.src_ip != '' && index(rule.src_ip, ':') < 0)
+		return true;
+	if (rule.dst_ip && rule.dst_ip != '' && index(rule.dst_ip, ':') < 0)
+		return true;
+	if (rule.dst_ipset && rule.dst_ipset != '' && ipsets && ipsets[rule.dst_ipset] && ipsets[rule.dst_ipset].family == 'ipv4')
+		return true;
+	return false;
 }
 
 function build_weight_buckets(active, target_prefix) {
@@ -276,7 +322,7 @@ export function render_nft_ruleset(compiled, raw_cfg, health_map, opts) {
 	let p2p_en = topo.is_truthy(g.p2p_accel_enabled ?? '0');
 	let p2p_pid = trim('' + (g.p2p_accel_pool || ''));
 
-	push(lines, '# Auto-generated by luci-app-rtl9617c-multiwan v2.0 — DO NOT EDIT');
+	push(lines, '# Auto-generated by luci-app-rtl9617c-multiwan v2.1 — DO NOT EDIT');
 	if (!g.enabled || length(policy_svcs) == 0) {
 		push(lines, sprintf('table inet %s', NFT_TABLE_NAME));
 		push(lines, sprintf('delete table inet %s', NFT_TABLE_NAME));
@@ -286,6 +332,53 @@ export function render_nft_ruleset(compiled, raw_cfg, health_map, opts) {
 
 	let pools = compiled.pools || {};
 	let ipsets = compiled.ipsets || {};
+
+	/* Resolve Stage 2 App/Domain & ISP set requirements across enabled rules. */
+	let app_catalog = o.catalog || null;
+	let need_catalog = false;
+	for (let r in (raw_cfg.rules || [])) {
+		if (!topo.is_truthy(r.enabled ?? '1'))
+			continue;
+		if (length(topo.as_list(r.match_app_cat)) > 0 || length(topo.as_list(r.match_apps)) > 0) {
+			need_catalog = true;
+			break;
+		}
+	}
+	if (need_catalog && !app_catalog)
+		app_catalog = catalog_mod.load_app_catalog();
+
+	let rule_app_map = {};
+	let dom_defs = [];
+	let used_isps = {};
+	for (let r in (raw_cfg.rules || [])) {
+		if (!topo.is_truthy(r.enabled ?? '1'))
+			continue;
+		let rid = topo.valid_id(r.id);
+		if (rid) {
+			let rm = catalog_mod.resolve_rule_app_matches(r, app_catalog);
+			rule_app_map[rid] = rm;
+			if (rm.has_domains) {
+				let fam = r.family || 'ipv4';
+				push(dom_defs, {
+					rule_id: rid,
+					v4: fam != 'ipv6',
+					v6: fam != 'ipv4' && !rule_has_v4_only_filter(r, ipsets),
+					timeout: topo.clamp_int(r.dom_timeout, 60, 86400, 1800)
+				});
+			}
+		}
+		let risp = lc(trim('' + (r.match_isp ?? '')));
+		if (risp != '' && index(topo.VALID_ISPS, risp) >= 0)
+			used_isps[risp] = true;
+	}
+
+	let isp_sets = {};
+	for (let isp_id in sort(keys(used_isps))) {
+		if (o.isp_entries && exists(o.isp_entries, isp_id))
+			isp_sets[isp_id] = o.isp_entries[isp_id] || [];
+		else
+			isp_sets[isp_id] = catalog_mod.load_isp_entries(isp_id, o.isp_opts).entries || [];
+	}
 
 	/* Collect all sticky sets & offline sets to flush in hot_reload mode. */
 	let sticky_defs = [];
@@ -360,8 +453,12 @@ export function render_nft_ruleset(compiled, raw_cfg, health_map, opts) {
 			if (!iset.enabled)
 				continue;
 			let stype = (iset.family == 'ipv6') ? 'ipv6_addr' : 'ipv4_addr';
-			push(lines, sprintf('add set inet %s mwan_set_%s { type %s; flags interval; }', NFT_TABLE_NAME, iset.id, stype));
+			push(lines, sprintf('add set inet %s mwan_set_%s { type %s; flags interval; auto-merge; }', NFT_TABLE_NAME, iset.id, stype));
 			push(lines, sprintf('flush set inet %s mwan_set_%s', NFT_TABLE_NAME, iset.id));
+		}
+		for (let isp_id in sort(keys(isp_sets))) {
+			push(lines, sprintf('add set inet %s mwan_isp_%s_v4 { type ipv4_addr; flags interval; auto-merge; }', NFT_TABLE_NAME, isp_id));
+			push(lines, sprintf('flush set inet %s mwan_isp_%s_v4', NFT_TABLE_NAME, isp_id));
 		}
 		push(lines, '');
 	}
@@ -416,7 +513,7 @@ export function render_nft_ruleset(compiled, raw_cfg, health_map, opts) {
 		push(lines, '');
 	}
 
-	/* Custom / ISP IP-sets */
+	/* Custom IP-sets */
 	for (let isid in sort(keys(ipsets))) {
 		let iset = ipsets[isid];
 		if (!iset.enabled)
@@ -424,8 +521,41 @@ export function render_nft_ruleset(compiled, raw_cfg, health_map, opts) {
 		push(lines, sprintf('\tset mwan_set_%s {', iset.id));
 		push(lines, sprintf('\t\ttype %s', iset.family == 'ipv6' ? 'ipv6_addr' : 'ipv4_addr'));
 		push(lines, '\t\tflags interval');
-		if (length(iset.entries) > 0)
-			push(lines, sprintf('\t\telements = { %s }', join(', ', iset.entries)));
+		push(lines, '\t\tauto-merge');
+		append_elements_block(lines, iset.entries);
+		push(lines, '\t}');
+		push(lines, '');
+	}
+
+	/* Stage 2: Dynamic per-rule domain sets (populated by dnsmasq 2.93 --nftset; NEVER flushed on hot_reload) */
+	for (let dd in dom_defs) {
+		if (dd.v4) {
+			push(lines, sprintf('\tset mwan_dom_%s_v4 {', dd.rule_id));
+			push(lines, '\t\ttype ipv4_addr');
+			push(lines, '\t\tsize 4096');
+			push(lines, '\t\tflags dynamic, timeout');
+			push(lines, sprintf('\t\ttimeout %ds', dd.timeout));
+			push(lines, '\t}');
+			push(lines, '');
+		}
+		if (dd.v6) {
+			push(lines, sprintf('\tset mwan_dom_%s_v6 {', dd.rule_id));
+			push(lines, '\t\ttype ipv6_addr');
+			push(lines, '\t\tsize 2048');
+			push(lines, '\t\tflags dynamic, timeout');
+			push(lines, sprintf('\t\ttimeout %ds', dd.timeout));
+			push(lines, '\t}');
+			push(lines, '');
+		}
+	}
+
+	/* Stage 2: Built-in / custom aggregated China ISP CIDR interval sets */
+	for (let isp_id in sort(keys(isp_sets))) {
+		push(lines, sprintf('\tset mwan_isp_%s_v4 {', isp_id));
+		push(lines, '\t\ttype ipv4_addr');
+		push(lines, '\t\tflags interval');
+		push(lines, '\t\tauto-merge');
+		append_elements_block(lines, isp_sets[isp_id]);
 		push(lines, '\t}');
 		push(lines, '');
 	}
@@ -580,7 +710,6 @@ export function render_nft_ruleset(compiled, raw_cfg, health_map, opts) {
 	for (let r in (raw_cfg.rules || [])) {
 		if (!topo.is_truthy(r.enabled ?? '1'))
 			continue;
-		let expr = build_rule_expr(r, ipsets);
 		let tgt = trim('' + (r.target ?? ''));
 		let pm = match(tgt, /^pool:([a-z][a-z0-9_]{0,19})$/);
 		let action = null;
@@ -604,13 +733,44 @@ export function render_nft_ruleset(compiled, raw_cfg, health_map, opts) {
 			continue;
 		let rid = r.id || 'unnamed';
 		let cmt = is_reject ? sprintf('rtl9617c-mwan:rule_reject:%s', rid) : sprintf('rtl9617c-mwan:rule:%s', rid);
-		let prefix = expr != '' ? (expr + ' ') : '';
-		if (topo.is_truthy(r.match_p2p ?? '0')) {
-			push(lines, sprintf('\t\t%sct mark & 0x40000000 != 0 %s comment "%s"', prefix, action, cmt));
-			push(lines, sprintf('\t\t%smeta l4proto { tcp, udp } ip saddr . th sport @mwan_p2p_ep_v4 %s comment "%s"', prefix, action, cmt));
-			push(lines, sprintf('\t\t%smeta l4proto { tcp, udp } ip6 saddr . th sport @mwan_p2p_ep_v6 %s comment "%s"', prefix, action, cmt));
+		let rm = (topo.valid_id(rid) && exists(rule_app_map, rid)) ? rule_app_map[rid] : null;
+		let is_p2p = topo.is_truthy(r.match_p2p ?? '0');
+
+		function emit_rule_line(prefix_str) {
+			let pfx = (prefix_str && prefix_str != '') ? (prefix_str + ' ') : '';
+			if (is_p2p) {
+				push(lines, sprintf('\t\t%sct mark & 0x40000000 != 0 %s comment "%s"', pfx, action, cmt));
+				push(lines, sprintf('\t\t%smeta l4proto { tcp, udp } ip saddr . th sport @mwan_p2p_ep_v4 %s comment "%s"', pfx, action, cmt));
+				push(lines, sprintf('\t\t%smeta l4proto { tcp, udp } ip6 saddr . th sport @mwan_p2p_ep_v6 %s comment "%s"', pfx, action, cmt));
+			} else {
+				push(lines, sprintf('\t\t%s%s comment "%s"', pfx, action, cmt));
+			}
+		}
+
+		if (rm && rm.active) {
+			let fam = r.family || 'ipv4';
+			let v4_only = rule_has_v4_only_filter(r, ipsets);
+			if (rm.has_domains) {
+				let base_dom = build_rule_expr(r, ipsets, { omit_nfproto: true });
+				let pfx_dom = base_dom != '' ? (base_dom + ' ') : '';
+				if (fam != 'ipv6')
+					emit_rule_line(sprintf('%sip daddr @mwan_dom_%s_v4', pfx_dom, rid));
+				if (fam != 'ipv4' && !v4_only)
+					emit_rule_line(sprintf('%sip6 daddr @mwan_dom_%s_v6', pfx_dom, rid));
+			}
+			let rproto = r.proto || 'any';
+			let has_custom_dport = trim('' + (r.dst_port ?? '')) != '';
+			if (!has_custom_dport && (length(rm.tcp_ports) > 0 || length(rm.udp_ports) > 0)) {
+				let base_nol4 = build_rule_expr(r, ipsets, { skip_l4: true });
+				let pfx_nol4 = base_nol4 != '' ? (base_nol4 + ' ') : '';
+				if (length(rm.tcp_ports) > 0 && (rproto == 'any' || rproto == 'tcp' || rproto == 'tcpudp'))
+					emit_rule_line(sprintf('%stcp dport { %s }', pfx_nol4, join(', ', rm.tcp_ports)));
+				if (length(rm.udp_ports) > 0 && (rproto == 'any' || rproto == 'udp' || rproto == 'tcpudp'))
+					emit_rule_line(sprintf('%sudp dport { %s }', pfx_nol4, join(', ', rm.udp_ports)));
+			}
 		} else {
-			push(lines, sprintf('\t\t%s%s comment "%s"', prefix, action, cmt));
+			let expr = build_rule_expr(r, ipsets);
+			emit_rule_line(expr);
 		}
 	}
 
@@ -649,6 +809,19 @@ export function render_nft_ruleset(compiled, raw_cfg, health_map, opts) {
 	}
 	if (proxy_compat)
 		push(lines, '\t\tmeta mark & 0x0000ffff != 0 return');
+
+	/* Stage 2: Per-WAN Split DNS egress pinning so dnsmasq queries reach each WAN's ISP DNS via that WAN */
+	let split_pins = (type(o.split_dns_pins) == 'array') ? o.split_dns_pins : [];
+	for (let pin in split_pins) {
+		let pip = topo.valid_ipv4(pin?.ip || '');
+		let psid = trim('' + (pin?.service_id ?? ''));
+		if (!pip || psid == '' || !exists(svc_by_id, psid))
+			continue;
+		let psvc = svc_by_id[psid];
+		if (!psvc.enabled || !topo.is_route_mode(psvc.mode) || psvc.defaultroute === false || !is_svc_online(psid, health_map))
+			continue;
+		push(lines, sprintf('\t\tip daddr %s meta l4proto { udp, tcp } th dport 53 counter goto mark_%s comment "rtl9617c-mwan:split_dns:%s"', pip, psid, psid));
+	}
 
 	push(lines, '\t\tct mark & 0x00ff0000 != 0 meta mark & 0x00ff0000 == 0 jump restore_mark');
 	push(lines, '\t}');
@@ -748,30 +921,30 @@ function ip_in_bypass_v4(ip) {
 	return null;
 }
 
-function rule_matches_query(r, q, ipsets) {
+function rule_matches_query(r, q, ipsets, extra) {
 	let fam = r.family || 'ipv4';
 	if (fam != 'both' && fam != q.family)
-		return false;
+		return null;
 	if (r.in_port && r.in_port != '' && r.in_port != q.in_port)
-		return false;
+		return null;
 	if (r.src_mac && r.src_mac != '' && lc(r.src_mac) != lc(q.src_mac || ''))
-		return false;
+		return null;
 	if (r.src_ip && r.src_ip != '') {
 		if (q.family == 'ipv4' && !ipv4_in_cidr(q.src_ip, r.src_ip))
-			return false;
+			return null;
 		if (q.family == 'ipv6' && lc(q.src_ip) != lc(split(r.src_ip, '/')[0]))
-			return false;
+			return null;
 	}
 	if (r.dst_ip && r.dst_ip != '') {
 		if (q.family == 'ipv4' && !ipv4_in_cidr(q.dst_ip, r.dst_ip))
-			return false;
+			return null;
 		if (q.family == 'ipv6' && lc(q.dst_ip) != lc(split(r.dst_ip, '/')[0]))
-			return false;
+			return null;
 	}
 	if (r.dst_ipset && r.dst_ipset != '') {
 		let iset = ipsets ? ipsets[r.dst_ipset] : null;
 		if (!iset || !iset.enabled)
-			return false;
+			return null;
 		let hit = false;
 		for (let ent in (iset.entries || [])) {
 			if (q.family == 'ipv4' && ipv4_in_cidr(q.dst_ip, ent)) {
@@ -780,35 +953,91 @@ function rule_matches_query(r, q, ipsets) {
 			}
 		}
 		if (!hit)
-			return false;
+			return null;
 	}
+
+	let reasons = [];
+	let risp = lc(trim('' + (r.match_isp ?? '')));
+	if (risp != '' && index(topo.VALID_ISPS, risp) >= 0) {
+		if (q.family != 'ipv4' || !q.dst_ip || q.dst_ip == '')
+			return null;
+		let isp_list = (extra && extra.isp_entries && exists(extra.isp_entries, risp))
+			? extra.isp_entries[risp]
+			: catalog_mod.load_isp_entries(risp, extra?.isp_opts).entries;
+		let isp_hit = null;
+		for (let cidr in (isp_list || [])) {
+			if (ipv4_in_cidr(q.dst_ip, cidr)) {
+				isp_hit = cidr;
+				break;
+			}
+		}
+		if (!isp_hit)
+			return null;
+		push(reasons, sprintf('ISP %s (%s)', uc(risp), isp_hit));
+	}
+
 	let rproto = r.proto || 'any';
 	if (rproto == 'tcp' && q.proto != 'tcp')
-		return false;
+		return null;
 	if (rproto == 'udp' && q.proto != 'udp')
-		return false;
+		return null;
 	if (rproto == 'tcpudp' && q.proto != 'tcp' && q.proto != 'udp')
-		return false;
+		return null;
 	if (rproto == 'icmp' && q.proto != 'icmp')
-		return false;
+		return null;
 	if (r.dst_port && r.dst_port != '' && !port_in_spec(q.dst_port, r.dst_port))
-		return false;
+		return null;
 	if (topo.is_truthy(r.match_p2p ?? '0') && !q.is_p2p)
-		return false;
-	return true;
+		return null;
+
+	/* Stage 2: App / Domain matcher (OR across domain suffix, live @mwan_dom set IP, and app TCP/UDP ports) */
+	let has_app_cfg = length(topo.as_list(r.match_app_cat)) > 0 ||
+		length(topo.as_list(r.match_apps)) > 0 ||
+		length(topo.as_list(r.match_domains)) > 0;
+	if (has_app_cfg) {
+		let cat = (extra && extra.catalog) ? extra.catalog : null;
+		if (!cat && (length(topo.as_list(r.match_app_cat)) > 0 || length(topo.as_list(r.match_apps)) > 0))
+			cat = catalog_mod.load_app_catalog();
+		let rm = catalog_mod.resolve_rule_app_matches(r, cat);
+		let app_hit = null;
+		if (rm.has_domains && q.dst_domain && q.dst_domain != '') {
+			for (let d in rm.domains) {
+				if (catalog_mod.domain_matches(q.dst_domain, d)) {
+					app_hit = sprintf('domain "%s"', d);
+					break;
+				}
+			}
+		}
+		if (!app_hit && rm.has_domains && q.dst_ip && q.dst_ip != '' && extra && extra.dom_set_ips && r.id && extra.dom_set_ips[r.id]) {
+			if (exists(extra.dom_set_ips[r.id], lc(q.dst_ip)))
+				app_hit = sprintf('live @mwan_dom_%s (%s)', r.id, q.dst_ip);
+		}
+		if (!app_hit && trim('' + (r.dst_port ?? '')) == '') {
+			if (q.proto == 'tcp' && length(rm.tcp_ports) > 0 && port_in_spec(q.dst_port, join(',', rm.tcp_ports)))
+				app_hit = sprintf('app TCP port %d', q.dst_port);
+			else if (q.proto == 'udp' && length(rm.udp_ports) > 0 && port_in_spec(q.dst_port, join(',', rm.udp_ports)))
+				app_hit = sprintf('app UDP port %d', q.dst_port);
+		}
+		if (!app_hit)
+			return null;
+		push(reasons, app_hit);
+	}
+
+	return { matched: true, reasons: reasons };
 }
 
 /**
  * Pure simulation of Multi-WAN prerouting decision for a given packet query.
  * Returns step-by-step trace, matched rule/pool, sticky hit status, and resolved egress WAN.
  */
-export function simulate_route_decision(compiled, raw_cfg, health_map, pool_runtimes, sticky_index, raw_q) {
+export function simulate_route_decision(compiled, raw_cfg, health_map, pool_runtimes, sticky_index, raw_q, extra) {
 	let q = {
 		family: (raw_q && raw_q.family == 'ipv6') ? 'ipv6' : 'ipv4',
 		in_port: trim('' + (raw_q?.in_port ?? '')),
 		src_ip: trim('' + (raw_q?.src_ip ?? '192.168.1.100')),
 		src_mac: lc(trim('' + (raw_q?.src_mac ?? ''))),
 		dst_ip: trim('' + (raw_q?.dst_ip ?? '')),
+		dst_domain: lc(trim('' + (raw_q?.dst_domain ?? ''))),
 		proto: lc(trim('' + (raw_q?.proto ?? 'tcp'))),
 		dst_port: int(raw_q?.dst_port || 443),
 		is_p2p: !!raw_q?.is_p2p
@@ -936,26 +1165,33 @@ export function simulate_route_decision(compiled, raw_cfg, health_map, pool_runt
 	for (let r in (raw_cfg.rules || [])) {
 		if (!topo.is_truthy(r.enabled ?? '1'))
 			continue;
-		if (!rule_matches_query(r, q, ipsets))
+		let rm_hit = rule_matches_query(r, q, ipsets, extra);
+		if (!rm_hit)
 			continue;
+		let r_detail = (length(rm_hit.reasons) > 0) ? sprintf(' [%s]', join(', ', rm_hit.reasons)) : '';
 		let tgt = trim('' + (r.target ?? ''));
 		let pm = match(tgt, /^pool:([a-z][a-z0-9_]{0,19})$/);
 		if (pm && exists(pools, pm[1]) && pools[pm[1]].enabled) {
-			let res = resolve_target_pool(pm[1], sprintf('Matched rule "%s" (%s)', r.name || r.id, r.id));
+			let res = resolve_target_pool(pm[1], sprintf('Matched rule "%s" (%s)%s', r.name || r.id, r.id, r_detail));
 			res.matched_rule = r.id;
 			return res;
 		}
 		if (exists(svc_by_id, tgt) && svc_by_id[tgt].enabled && topo.is_route_mode(svc_by_id[tgt].mode)) {
 			if (!is_svc_online(tgt, health_map)) {
 				if ((r.on_offline || 'fallback') == 'reject') {
-					push(trace, sprintf('Matched rule "%s" -> target WAN %s is OFFLINE and on_offline=reject -> REJECT (strict no-leak)', r.name || r.id, tgt));
+					push(trace, sprintf('Matched rule "%s"%s -> target WAN %s is OFFLINE and on_offline=reject -> REJECT (strict no-leak)', r.name || r.id, r_detail, tgt));
 					return { ok: true, action: 'reject', matched_rule: r.id, trace: trace, egress: null };
 				}
-				push(trace, sprintf('Matched rule "%s" -> target WAN %s is OFFLINE (on_offline=fallback) -> continuing', r.name || r.id, tgt));
+				push(trace, sprintf('Matched rule "%s"%s -> target WAN %s is OFFLINE (on_offline=fallback) -> continuing', r.name || r.id, r_detail, tgt));
 				continue;
 			}
 			let meta = compiled.service_meta[tgt] || {};
-			push(trace, sprintf('Matched explicit rule "%s" (%s) -> WAN %s', r.name || r.id, r.id, tgt));
+			push(trace, sprintf('Matched explicit rule "%s" (%s)%s -> WAN %s', r.name || r.id, r.id, r_detail, tgt));
+			if (topo.is_truthy(r.split_dns ?? '1') && extra && extra.split_dns_info && extra.split_dns_info.by_svc && extra.split_dns_info.by_svc[tgt] && extra.split_dns_info.by_svc[tgt].ip != '' &&
+			    (length(topo.as_list(r.match_app_cat)) > 0 || length(topo.as_list(r.match_apps)) > 0 || length(topo.as_list(r.match_domains)) > 0)) {
+				let sd = extra.split_dns_info.by_svc[tgt];
+				push(trace, sprintf('Per-WAN Split DNS active -> dnsmasq queries %s (%s) via %s to avoid Shared CDN IP collision', sd.ip, sd.source, tgt));
+			}
 			return {
 				ok: true,
 				action: 'steer',

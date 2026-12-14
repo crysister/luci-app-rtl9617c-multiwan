@@ -1333,3 +1333,198 @@ msgstr "按每条新连接权重轮询：可让 P2P、BT/PT 与多线程下载�
 
 msgid "active rules"
 msgstr "条生效规则"
+
+msgid "202.96.128.86 (blank = auto ISP Peer DNS)"
+msgstr "202.96.128.86（留空则自动使用运营商 Peer DNS）"
+
+msgid "4. Built-in China ISP CIDR Database"
+msgstr "4. 内置国内运营商 CIDR 数据库"
+
+msgid "5 offline ISP CIDR databases"
+msgstr "5 套离线运营商 CIDR 库"
+
+msgid "5. Custom CIDR IP-Sets"
+msgstr "5. 自定义 CIDR 地址集"
+
+msgid "All Categories"
+msgstr "全部分类"
+
+msgid "App Catalog, ISP & Split DNS"
+msgstr "应用特征库、运营商与分流解析"
+
+msgid "Application Signatures & Custom Domains (dnsmasq --nftset)"
+msgstr "应用特征库与自定义域名（dnsmasq --nftset 首包命中）"
+
+msgid "Apps:"
+msgstr "应用:"
+
+msgid "Bilibili / Game to Line 1"
+msgstr "例如：B站 / 游戏走主宽带"
+
+msgid "CERNET"
+msgstr "中国教育网（CERNET）"
+
+msgid "Cats:"
+msgstr "分类:"
+
+msgid "China Mobile (CMCC)"
+msgstr "中国移动（CMCC）"
+
+msgid "China Telecom (CT)"
+msgstr "中国电信（CT）"
+
+msgid "China Unicom (CU)"
+msgstr "中国联通（CU）"
+
+msgid "Combine dynamic sliding-timeout Session Persistence, 378-app & wildcard domain rules with Per-WAN Split DNS, built-in China ISP CIDRs, and P2P aggregation at 0% CPU FE hardware offload."
+msgstr "融合动态滑动超时智能会话保持、378 款应用与泛域名按 WAN 分流解析、内置运营商 CIDR 库及 P2P 多线聚合，全程 0% CPU FE 硬件加速。"
+
+msgid "Custom Destination IP-Set"
+msgstr "自定义目标地址集"
+
+msgid "Custom Domain Suffixes (one per line, matches subdomains automatically)"
+msgstr "自定义域名后缀（每行一个，自动匹配全部子域名）"
+
+msgid "Destination ISP (Built-in CIDR)"
+msgstr "目标运营商（内置 CIDR 库）"
+
+msgid "Dom:"
+msgstr "域名:"
+
+msgid "Domain"
+msgstr "域名"
+
+msgid "Downloading and validating latest BGP/APNIC CIDR prefixes..."
+msgstr "正在下载并校验最新 BGP/APNIC 运营商 CIDR 网段..."
+
+msgid "Dynamic Domain IP TTL (s)"
+msgstr "动态域名 IP 缓存 TTL（秒）"
+
+msgid "Generated dnsmasq nftset & Per-WAN Split DNS (90-rtl9617c-multiwan.conf)"
+msgstr "生成的 dnsmasq nftset 与按 WAN 分流解析配置（90-rtl9617c-multiwan.conf）"
+
+msgid "IPTV tbl 108"
+msgstr "IPTV 预留表 108"
+
+msgid "IPv4 CIDR Entries (overrides built-in baseline for "
+msgstr "IPv4 CIDR 列表（覆盖内置基线："
+
+msgid "ISP CIDR database updated successfully."
+msgstr "运营商 CIDR 数据库已在线更新成功。"
+
+msgid "ISP CIDR update failed (offline built-in pack remains active)."
+msgstr "运营商 CIDR 在线更新失败（离线内置基线仍继续生效）。"
+
+msgid "ISP Database"
+msgstr "运营商库"
+
+msgid "Import Custom CIDR List"
+msgstr "手工导入自定义 CIDR 列表"
+
+msgid "Import failed"
+msgstr "导入失败"
+
+msgid "Imported "
+msgstr "已导入 "
+
+msgid "Mainland China (CN)"
+msgstr "中国大陆全量（CN）"
+
+msgid "Manual Import"
+msgstr "手工导入"
+
+msgid "Missing"
+msgstr "缺失"
+
+msgid "Multi-WAN Pools, App/Domain Rules & ISP Databases"
+msgstr "多线策略池、应用/域名分流与运营商数据库"
+
+msgid "No built-in ISP CIDR files found."
+msgstr "未找到内置运营商 CIDR 文件。"
+
+msgid "No custom IP-Sets defined yet. Use the built-in ISP databases above or add custom CIDR blocks for company/server subnets."
+msgstr "暂未定义自定义地址集。常用运营商可直接选用上方内置库，此处适合添加公司/机房专用网段。"
+
+msgid "No matching applications."
+msgstr "未找到匹配的应用。"
+
+msgid "Offline Built-in"
+msgstr "离线内置基线"
+
+msgid "Offline aggregated China Telecom / Unicom / Mobile / CERNET / Mainland China prefixes ready out of the box. Reference any ISP directly inside a steering rule above; sets load on-demand into nftables interval tables."
+msgstr "内置离线聚合的电信 / 联通 / 移动 / 教育网 / 大陆全量网段，开箱即用。在上方分流规则中直接勾选即可按需加载为 nftables 高速区间集合。"
+
+msgid "PON, IPTV v2 & trackd"
+msgstr "PON、IPTV v2 与探测守护"
+
+msgid "Per-WAN Split DNS"
+msgstr "按 WAN 独立解析"
+
+msgid "Per-WAN Split DNS (Prevent Shared CDN IP Collisions)"
+msgstr "按 WAN 独立 DNS 解析（防共享 CDN 节点 IP 冲突）"
+
+msgid "Per-WAN Split DNS IPv4 (Anti-Shared-CDN)"
+msgstr "按 WAN 独立解析 DNS（IPv4，防共享 CDN 冲突）"
+
+msgid "Pick Specific Applications"
+msgstr "按应用搜索多选"
+
+msgid "Prefixes"
+msgstr "网段数量"
+
+msgid "Quick-Select Whole App Categories"
+msgstr "按分类一键全选"
+
+msgid "Remove"
+msgstr "移除"
+
+msgid "Reset"
+msgstr "恢复内置"
+
+msgid "Save Custom CIDRs"
+msgstr "保存自定义网段"
+
+msgid "Search apps by name or domain (e.g. Steam, bilibili)..."
+msgstr "输入应用名或域名关键词搜索（如 Steam、bilibili）..."
+
+msgid "Smart Session Persistence, App Signatures & ISP Steering"
+msgstr "智能会话保持、应用特征库与运营商分流"
+
+msgid "Source"
+msgstr "来源"
+
+msgid "Split DNS queries"
+msgstr "分流 DNS 查询"
+
+msgid "Update All ISPs Online"
+msgstr "一键在线更新全部运营商"
+
+msgid "Update Online"
+msgstr "在线更新"
+
+msgid "Updated"
+msgstr "更新日期"
+
+msgid "Updated / Custom"
+msgstr "已更新 / 自定义"
+
+msgid "Updating ISP CIDR Database"
+msgstr "正在更新运营商 CIDR 数据库"
+
+msgid "When targeting a single WAN with Per-WAN Split DNS enabled, dnsmasq resolves these domains directly via that WAN's ISP DNS so Telecom/Unicom/Mobile CDN edge IPs stay physically separated with 0% CPU FE hardware offload."
+msgstr "当目标为单条宽带并开启「按 WAN 独立 DNS 解析」时，dnsmasq 会直接经该宽带专属运营商 DNS 解析规则域名，从源头物理错开电信/联通/移动共享 CDN 边缘 IP，同时保持 0% CPU FE 硬件转发。"
+
+msgid "apps (Built-in)"
+msgstr "款应用（内置精简库）"
+
+msgid "apps (QoS v2)"
+msgstr "款应用（联动 QoS v2）"
+
+msgid "cached IPs"
+msgstr "个域名缓存 IP"
+
+msgid "prefixes"
+msgstr "条网段"
+
+msgid "prefixes for "
+msgstr "条网段至 "

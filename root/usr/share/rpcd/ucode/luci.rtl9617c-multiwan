@@ -3,11 +3,12 @@
 // RPCD ucode plugin exposing luci.rtl9617c-multiwan status, topology preview, apply, rollback & failover controls.
 'use strict';
 
-import { access, popen, readfile, writefile } from 'fs';
+import { access, mkdir, popen, readfile, rename, writefile } from 'fs';
 import { cursor } from 'uci';
 import * as topo from 'rtl9617c.multiwan_topo';
 import * as nft from 'rtl9617c.multiwan_nft';
 import * as hw from 'rtl9617c.multiwan_hw';
+import * as catalog_mod from 'rtl9617c.multiwan_catalog';
 
 const APPLY_BIN = '/usr/libexec/rtl9617c-multiwan-apply';
 
@@ -123,6 +124,8 @@ function build_status(u) {
 			ipv4: nif ? nif.ipv4 : '',
 			ipv6: (nif && nif.ipv6 != '') ? nif.ipv6 : (nif6 ? nif6.ipv6 : ''),
 			gateway4: nif ? nif.gateway4 : '',
+			dns_servers: nif ? (nif.dns_servers || []) : [],
+			split_dns: s.split_dns || '',
 			uptime: nif ? nif.uptime : 0,
 			down_mbps: s.down_mbps || 0,
 			up_mbps: s.up_mbps || 0,
@@ -135,6 +138,9 @@ function build_status(u) {
 			fail_streak: trk ? trk.fail_streak : 0
 		});
 	}
+
+	let split_dns_info = catalog_mod.resolve_wan_split_dns(compiled, netifd, trackd.wans || {});
+	let app_cat = catalog_mod.load_app_catalog();
 
 	return {
 		ok: true,
@@ -152,6 +158,14 @@ function build_status(u) {
 		pon: pon_tel,
 		qos_synergy: qos_syn,
 		proxy_compat: hw.detect_transparent_proxies(),
+		split_dns: split_dns_info,
+		isp_db: catalog_mod.inspect_isp_db(),
+		app_catalog_summary: {
+			version: app_cat.version,
+			source_kind: app_cat.source_kind,
+			app_count: app_cat.app_count,
+			category_count: length(app_cat.categories)
+		},
 		iptv_v2: iptv_info,
 		macvlan_hw_offload: mv_hw,
 		trackd: {
@@ -176,8 +190,9 @@ function resolve_sim_dst(raw_dst, fam) {
 	if (fam != 'ipv6' && topo.valid_ipv4(s))
 		return { ip: s, resolved_from: null };
 	/* Safely resolve a valid hostname via nslookup without shell injection. */
-	if (match(s, /^[a-zA-Z0-9][a-zA-Z0-9.-]{0,126}[a-zA-Z0-9]$/)) {
-		let p = popen(sprintf('nslookup %s 2>/dev/null', "'" + s + "'"), 'r');
+	let vdom = catalog_mod.valid_domain(s);
+	if (vdom) {
+		let p = popen(sprintf('nslookup %s 2>/dev/null', "'" + vdom + "'"), 'r');
 		if (p) {
 			let out = p.read('all') || '';
 			p.close();
@@ -266,6 +281,7 @@ function build_telemetry_fallback(u) {
 			fe_flows_v4: (fe.flows && fe.flows.ipv4) || 0,
 			fe_flows_v6: (fe.flows && fe.flows.ipv6) || 0,
 			sticky_total: nft_tel.sticky_total || 0,
+			dom_set_total: nft_tel.dom_set_total || 0,
 			p2p_packets: nft_tel.p2p_counters ? nft_tel.p2p_counters.packets : 0,
 			p2p_bytes: nft_tel.p2p_counters ? nft_tel.p2p_counters.bytes : 0,
 			p2p_ep_count: nft_tel.p2p_ep_count || 0
@@ -279,6 +295,9 @@ function build_telemetry_fallback(u) {
 			sticky_hits: nft_tel.sticky_hits,
 			pool_picks: nft_tel.pool_picks,
 			sticky_counts: nft_tel.sticky_counts,
+			dom_set_counts: nft_tel.dom_set_counts || {},
+			isp_set_counts: nft_tel.isp_set_counts || {},
+			split_dns_counters: nft_tel.split_dns_counters || {},
 			proxy_out_counters: nft_tel.proxy_out_counters
 		},
 		history: []
@@ -359,20 +378,31 @@ return {
 					qos_v2: topo.inspect_qos_v2(u)
 				});
 				let trk = hw.read_trackd_state();
+				let netifd = hw.read_netifd_interfaces();
 				let nt = hw.read_nft_telemetry({ include_entries: true, limit: 2048 });
 				let fam = (req.args.family == 'ipv6') ? 'ipv6' : 'ipv4';
-				let resolved = resolve_sim_dst(req.args.dst_ip, fam);
+				let raw_dst = trim('' + (req.args.dst_ip ?? ''));
+				let resolved = resolve_sim_dst(raw_dst, fam);
+				let dst_domain = resolved.resolved_from || (catalog_mod.valid_domain(raw_dst) || '');
+				let app_cat = catalog_mod.load_app_catalog();
+				let sd_info = catalog_mod.resolve_wan_split_dns(compiled, netifd, trk.wans || {});
 				let res = nft.simulate_route_decision(compiled, cfg, trk.wans || {}, trk.pools || {}, nt.sticky_index || {}, {
 					family: fam,
 					in_port: req.args.in_port,
 					src_ip: req.args.src_ip,
 					src_mac: req.args.src_mac,
-					dst_ip: resolved.ip,
+					dst_ip: (topo.valid_ipv4(resolved.ip) || topo.valid_ipv6(resolved.ip)) ? resolved.ip : '',
+					dst_domain: dst_domain,
 					proto: req.args.proto,
 					dst_port: req.args.dst_port,
 					is_p2p: !!req.args.is_p2p
+				}, {
+					catalog: app_cat,
+					dom_set_ips: nt.dom_set_ips || {},
+					split_dns_info: sd_info
 				});
-				res.dst_ip = resolved.ip;
+				res.dst_ip = (topo.valid_ipv4(resolved.ip) || topo.valid_ipv6(resolved.ip)) ? resolved.ip : '';
+				res.dst_domain = dst_domain;
 				res.resolved_from = resolved.resolved_from;
 				return res;
 			}
@@ -415,7 +445,7 @@ return {
 				u.set('rtl9617c_multiwan', sid, 'service');
 				let fields = [
 					'enabled', 'name', 'type', 'mode', 'uplink_dev', 'vid', 'pcp', 'macaddr',
-					'username', 'ipaddr', 'netmask', 'gateway', 'mtu', 'ipv6',
+					'username', 'ipaddr', 'netmask', 'gateway', 'split_dns', 'mtu', 'ipv6',
 					'defaultroute', 'peerdns',
 					'dhcp_clientid_mode', 'dhcp_clientid', 'dhcp_vendorid', 'dhcp_opt60_hex',
 					'dhcp_hostname', 'dhcp_reqopts', 'dhcp_broadcast', 'dhcp_customroutes',
@@ -553,11 +583,27 @@ return {
 				u.set('rtl9617c_multiwan', rid, 'rule');
 				let fields = [
 					'enabled', 'name', 'family', 'in_port', 'src_ip', 'src_mac',
-					'proto', 'dst_port', 'dst_ip', 'dst_ipset', 'match_p2p', 'target', 'sticky', 'on_offline'
+					'proto', 'dst_port', 'dst_ip', 'dst_ipset', 'match_isp', 'split_dns', 'dom_timeout',
+					'match_p2p', 'target', 'sticky', 'on_offline'
 				];
 				for (let f in fields) {
 					if (exists(r, f))
 						set_opt(u, rid, f, r[f]);
+				}
+				for (let lf in ['match_app_cat', 'match_apps', 'match_domains']) {
+					if (exists(r, lf)) {
+						let lst = topo.as_list(r[lf]);
+						let clean = [];
+						for (let x in lst) {
+							let v = trim('' + (x ?? ''));
+							if (v != '')
+								push(clean, v);
+						}
+						if (length(clean) > 0)
+							u.set('rtl9617c_multiwan', rid, lf, clean);
+						else
+							u.delete('rtl9617c_multiwan', rid, lf);
+					}
 				}
 				u.commit('rtl9617c_multiwan');
 				return { ok: true, id: rid };
@@ -681,6 +727,97 @@ return {
 				}
 				u.commit('rtl9617c_multiwan');
 				return { ok: true, count: idx };
+			}
+		},
+
+		list_app_catalog: {
+			call: function() {
+				let cat = catalog_mod.load_app_catalog();
+				let compact_apps = [];
+				for (let a in (cat.apps || [])) {
+					push(compact_apps, {
+						id: a.id,
+						name: a.name,
+						cat: a.cat,
+						dom_cnt: length(a.domains || []),
+						port_cnt: length(a.tcp || []) + length(a.udp || []),
+						domains_preview: slice(a.domains || [], 0, 3)
+					});
+				}
+				return {
+					ok: true,
+					version: cat.version,
+					source: cat.source,
+					source_kind: cat.source_kind,
+					app_count: cat.app_count,
+					categories: cat.categories,
+					apps: compact_apps
+				};
+			}
+		},
+
+		isp_status: {
+			call: function() {
+				return {
+					ok: true,
+					isps: catalog_mod.inspect_isp_db()
+				};
+			}
+		},
+
+		update_isp_db: {
+			args: { isp: 'all' },
+			call: function(req) {
+				let isp = lc(trim('' + (req.args.isp || 'all')));
+				if (isp != 'all' && !catalog_mod.valid_isp_id(isp))
+					return { ok: false, error: 'Invalid ISP ID' };
+				return run_json([APPLY_BIN, 'update_isp', isp]);
+			}
+		},
+
+		reset_isp_db: {
+			args: { isp: 'all' },
+			call: function(req) {
+				let isp = lc(trim('' + (req.args.isp || 'all')));
+				if (isp != 'all' && !catalog_mod.valid_isp_id(isp))
+					return { ok: false, error: 'Invalid ISP ID' };
+				return run_json([APPLY_BIN, 'reset_isp', isp]);
+			}
+		},
+
+		save_isp_custom: {
+			args: { isp: '', text: '' },
+			call: function(req) {
+				let isp = catalog_mod.valid_isp_id(req.args.isp);
+				if (!isp || isp == '')
+					return { ok: false, error: 'Invalid ISP ID' };
+				let parsed = catalog_mod.parse_cidr_text(req.args.text || '');
+				if (length(parsed.entries) == 0)
+					return { ok: false, error: 'No valid IPv4 CIDR entries found' };
+				if (!access(topo.BACKUP_DIR, 'r'))
+					mkdir(topo.BACKUP_DIR, 0755);
+				if (!access(catalog_mod.ISP_CUSTOM_DIR, 'r'))
+					mkdir(catalog_mod.ISP_CUSTOM_DIR, 0755);
+				let meta = catalog_mod.ISP_META[isp];
+				let dst = catalog_mod.ISP_CUSTOM_DIR + '/' + meta.file;
+				let tmp = dst + '.tmp';
+				let header = [
+					sprintf('# %s custom IPv4 CIDRs (%d prefixes)', meta.name, length(parsed.entries)),
+					sprintf('# Imported via LuCI at %d', time())
+				];
+				writefile(tmp, join('\n', [...header, ...parsed.entries]) + '\n');
+				rename(tmp, dst);
+				let u = cursor();
+				let cfg = topo.load_config(u);
+				if (cfg.global.enabled)
+					run_json([APPLY_BIN, 'reload_rules']);
+				return {
+					ok: true,
+					isp: isp,
+					count: length(parsed.entries),
+					skipped: parsed.skipped,
+					isps: catalog_mod.inspect_isp_db()
+				};
 			}
 		},
 

@@ -613,6 +613,144 @@ html[data-argon-mode] .rtlmw {
 	border-color: var(--mw-accent);
 }
 
+/* ---- v2.1 App Signature Picker & ISP CIDR Manager ---- */
+.rtlmw .mw-sec-box {
+	padding: 12px 14px;
+	border-radius: var(--mw-radius-ctl);
+	border: 1px solid var(--mw-border);
+	background: var(--mw-inset);
+	margin-bottom: 12px;
+}
+
+.rtlmw .mw-sec-title {
+	font-size: 12px;
+	font-weight: 700;
+	color: var(--mw-text);
+	margin: 0 0 8px;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.rtlmw .mw-cat-grid {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-bottom: 10px;
+}
+
+.rtlmw .mw-cat-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 4px 9px;
+	border-radius: 999px;
+	border: 1px solid var(--mw-border-2);
+	background: var(--mw-surface);
+	font-size: 12px;
+	cursor: pointer;
+	user-select: none;
+}
+
+.rtlmw .mw-cat-chip.is-on {
+	border-color: var(--mw-accent);
+	background: var(--mw-accent-soft);
+	color: var(--mw-accent);
+	font-weight: 600;
+}
+
+.rtlmw .mw-app-toolbar {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+	margin-bottom: 8px;
+}
+
+.rtlmw .mw-app-toolbar input[type="text"] {
+	flex: 1 1 180px;
+	min-height: 32px;
+	padding: 4px 9px;
+	border: 1px solid var(--mw-border-2);
+	border-radius: var(--mw-radius-ctl);
+	background: var(--mw-surface);
+	color: var(--mw-text);
+	font-size: 12px;
+}
+
+.rtlmw .mw-app-toolbar select {
+	flex: 0 1 170px;
+	min-height: 32px;
+	padding: 4px 8px;
+	border: 1px solid var(--mw-border-2);
+	border-radius: var(--mw-radius-ctl);
+	background: var(--mw-surface);
+	color: var(--mw-text);
+	font-size: 12px;
+}
+
+.rtlmw .mw-pill-list {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 5px;
+	margin-bottom: 8px;
+}
+
+.rtlmw .mw-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 2px 8px;
+	border-radius: 999px;
+	background: var(--mw-accent-soft);
+	color: var(--mw-accent);
+	font-size: 11px;
+	font-weight: 600;
+}
+
+.rtlmw .mw-chip button {
+	border: 0;
+	background: none;
+	color: inherit;
+	cursor: pointer;
+	padding: 0 2px;
+	font-size: 13px;
+	line-height: 1;
+}
+
+.rtlmw .mw-app-list {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
+	gap: 5px;
+	max-height: 185px;
+	overflow-y: auto;
+	padding: 6px;
+	border: 1px solid var(--mw-border);
+	border-radius: var(--mw-radius-ctl);
+	background: var(--mw-surface);
+}
+
+.rtlmw .mw-app-item {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 4px 6px;
+	border-radius: 5px;
+	font-size: 12px;
+	cursor: pointer;
+	min-width: 0;
+}
+
+.rtlmw .mw-app-item:hover {
+	background: var(--mw-inset);
+}
+
+.rtlmw .mw-app-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 @media (max-width: 960px) {
 	.rtlmw .mw-dash-split {
 		grid-template-columns: 1fr;

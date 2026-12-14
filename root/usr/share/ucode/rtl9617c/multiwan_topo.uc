@@ -57,6 +57,7 @@ export const VALID_OVERFLOW_DIRS   = ['any', 'rx', 'tx'];
 export const VALID_ON_OFFLINE      = ['fallback', 'reject'];
 export const VALID_RULE_FAMILIES   = ['ipv4', 'ipv6', 'both'];
 export const VALID_RULE_PROTOS     = ['any', 'tcp', 'udp', 'tcpudp', 'icmp'];
+export const VALID_ISPS            = ['ct', 'cu', 'cm', 'cernet', 'cn'];
 
 export function normalize_pool_policy(p) {
 	return (p == 'balanced') ? 'per_conn' : (p || 'failover');
@@ -601,6 +602,7 @@ export function load_config(u) {
 			netmask: trim('' + (s.netmask ?? '')),
 			gateway: trim('' + (s.gateway ?? '')),
 			dns: as_list(s.dns),
+			split_dns: trim('' + (s.split_dns ?? '')),
 			mtu: trim('' + (s.mtu ?? '')),
 			ipv6: trim('' + (s.ipv6 ?? (is_intranet ? '0' : 'auto'))),
 			defaultroute: is_truthy(s.defaultroute ?? (is_intranet ? '0' : '1')),
@@ -666,6 +668,12 @@ export function load_config(u) {
 			dst_port: trim('' + (s.dst_port ?? '')),
 			dst_ip: trim('' + (s.dst_ip ?? '')),
 			dst_ipset: trim('' + (s.dst_ipset ?? '')),
+			match_app_cat: as_list(s.match_app_cat),
+			match_apps: as_list(s.match_apps),
+			match_domains: as_list(s.match_domains),
+			match_isp: lc(trim('' + (s.match_isp ?? ''))),
+			split_dns: is_truthy(s.split_dns ?? '1'),
+			dom_timeout: clamp_int(s.dom_timeout, 60, 86400, 1800),
 			match_p2p: is_truthy(s.match_p2p ?? '0'),
 			target: trim('' + (s.target ?? '')),
 			sticky: is_truthy(s.sticky ?? '1'),
@@ -884,6 +892,15 @@ export function compile_topology(raw_cfg, raw_env) {
 			}
 		}
 
+		let split_dns = '';
+		if (trim('' + (raw_s.split_dns ?? '')) != '') {
+			split_dns = valid_ipv4(raw_s.split_dns);
+			if (!split_dns) {
+				push(errors, { code: 'BAD_SPLIT_DNS', service: sid, message: sprintf('Service %s has invalid Split DNS IPv4: %s', sid, '' + raw_s.split_dns) });
+				continue;
+			}
+		}
+
 		let probes = [];
 		for (let pt in as_list(raw_s.probe_targets)) {
 			let v = valid_probe_target(pt);
@@ -911,6 +928,7 @@ export function compile_topology(raw_cfg, raw_env) {
 			netmask: trim('' + (raw_s.netmask ?? '')),
 			gateway: trim('' + (raw_s.gateway ?? '')),
 			dns: as_list(raw_s.dns),
+			split_dns: split_dns,
 			mtu: trim('' + (raw_s.mtu ?? '')),
 			ipv6: eff_ipv6,
 			defaultroute: defaultroute,
@@ -1726,6 +1744,37 @@ export function compile_topology(raw_cfg, raw_env) {
 				push(errors, { code: 'BAD_RULE_IPSET', rule: rid, message: sprintf('Rule %s references unknown ipset: %s', rid, '' + r.dst_ipset) });
 			} else if (fam != 'both' && ipset_by_id[r.dst_ipset].family != fam) {
 				push(errors, { code: 'RULE_IPSET_FAMILY_MISMATCH', rule: rid, message: sprintf('Rule %s family (%s) mismatches ipset %s family (%s)', rid, fam, r.dst_ipset, ipset_by_id[r.dst_ipset].family) });
+			}
+		}
+		let risp = lc(trim('' + (r.match_isp ?? '')));
+		if (risp != '') {
+			if (index(VALID_ISPS, risp) < 0)
+				push(errors, { code: 'BAD_RULE_ISP', rule: rid, message: sprintf('Rule %s has invalid ISP ID: %s (expected ct/cu/cm/cernet/cn)', rid, risp) });
+			else if (fam == 'ipv6')
+				push(errors, { code: 'RULE_ISP_FAMILY_MISMATCH', rule: rid, message: sprintf('Rule %s uses IPv4 ISP database (%s) but family is ipv6 (switch to ipv4 or both)', rid, risp) });
+		}
+		for (let raw_d in as_list(r.match_domains)) {
+			for (let dtok in split('' + raw_d, /[ \t,\r\n]+/)) {
+				let dn = lc(trim(dtok));
+				if (dn == '')
+					continue;
+				dn = replace(dn, /^(domain:|full:|geosite:)/, '');
+				dn = replace(dn, /^\*+/, '');
+				dn = replace(dn, /^\.+/, '');
+				dn = replace(dn, /\.+$/, '');
+				let ok_dom = (dn != '' && length(dn) <= 253 && index(dn, '.') >= 0 && match(dn, /^[a-z0-9.-]+$/) && !valid_ipv4(dn));
+				if (ok_dom) {
+					let labs = split(dn, '.');
+					if (length(labs) < 2)
+						ok_dom = false;
+					for (let lab in labs) {
+						let ll = length(lab);
+						if (ll < 1 || ll > 63 || substr(lab, 0, 1) == '-' || substr(lab, ll - 1, 1) == '-')
+							ok_dom = false;
+					}
+				}
+				if (!ok_dom)
+					push(errors, { code: 'BAD_RULE_DOMAIN', rule: rid, message: sprintf('Rule %s has invalid domain suffix: %s', rid, dtok) });
 			}
 		}
 		let tgt = trim('' + (r.target ?? ''));

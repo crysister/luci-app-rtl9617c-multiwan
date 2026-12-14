@@ -410,9 +410,14 @@ export function parse_nft_telemetry_json(raw, opts) {
 		pool_picks: {},
 		p2p_counters: { packets: 0, bytes: 0 },
 		proxy_out_counters: {},
+		split_dns_counters: {},
 		sticky_counts: {},
 		sticky_total: 0,
 		p2p_ep_count: 0,
+		dom_set_counts: {},
+		dom_set_total: 0,
+		dom_set_ips: {},
+		isp_set_counts: {},
 		sticky_entries: [],
 		sticky_index: {}
 	};
@@ -461,6 +466,8 @@ export function parse_nft_telemetry_json(raw, opts) {
 				res.p2p_counters.bytes += ctr.bytes;
 			} else if (kind == 'proxy_out' && parts[2]) {
 				add_counter(res.proxy_out_counters, parts[2], ctr.packets, ctr.bytes);
+			} else if (kind == 'split_dns' && parts[2]) {
+				add_counter(res.split_dns_counters, parts[2], ctr.packets, ctr.bytes);
 			}
 			continue;
 		}
@@ -471,6 +478,31 @@ export function parse_nft_telemetry_json(raw, opts) {
 			let cnt = length(elems);
 			if (sname == 'mwan_p2p_ep_v4' || sname == 'mwan_p2p_ep_v6') {
 				res.p2p_ep_count += cnt;
+				continue;
+			}
+			let dm = match(sname, /^mwan_dom_([a-z][a-z0-9_]*)_(v4|v6)$/);
+			if (dm) {
+				let drid = dm[1];
+				let dfam = dm[2];
+				if (!exists(res.dom_set_counts, drid))
+					res.dom_set_counts[drid] = { v4: 0, v6: 0, total: 0 };
+				res.dom_set_counts[drid][dfam] = cnt;
+				res.dom_set_counts[drid].total += cnt;
+				res.dom_set_total += cnt;
+				if (include_entries) {
+					if (!exists(res.dom_set_ips, drid))
+						res.dom_set_ips[drid] = {};
+					for (let el in elems) {
+						let raw_val = (type(el) == 'object' && exists(el, 'elem')) ? el.elem.val : el;
+						if (type(raw_val) == 'string' && raw_val != '')
+							res.dom_set_ips[drid][lc(raw_val)] = true;
+					}
+				}
+				continue;
+			}
+			let im = match(sname, /^mwan_isp_([a-z0-9_]+)_v4$/);
+			if (im) {
+				res.isp_set_counts[im[1]] = cnt;
 				continue;
 			}
 			let sm = match(sname, /^sticky_([a-z][a-z0-9_]*)_([a-z][a-z0-9_]*)_(v4|v6)$/);
@@ -622,6 +654,24 @@ export function read_netifd_interfaces() {
 					push(errs, code);
 				}
 			}
+			let dns_servers = [];
+			let dns_seen = {};
+			for (let d in (it['dns-server'] || [])) {
+				let s = trim('' + (d ?? ''));
+				if (s != '' && !exists(dns_seen, s)) {
+					dns_seen[s] = true;
+					push(dns_servers, s);
+				}
+			}
+			if (type(it.inactive) == 'object' && type(it.inactive['dns-server']) == 'array') {
+				for (let d in it.inactive['dns-server']) {
+					let s = trim('' + (d ?? ''));
+					if (s != '' && !exists(dns_seen, s)) {
+						dns_seen[s] = true;
+						push(dns_servers, s);
+					}
+				}
+			}
 			by_name[it.interface] = {
 				up: !!it.up,
 				pending: !!it.pending,
@@ -634,6 +684,7 @@ export function read_netifd_interfaces() {
 				ip4_addr: v4 ? v4.address : '',
 				ipv6: v6 ? (v6.address + '/' + v6.mask) : '',
 				gateway4: gw4,
+				dns_servers: dns_servers,
 				errors: errs
 			};
 		}

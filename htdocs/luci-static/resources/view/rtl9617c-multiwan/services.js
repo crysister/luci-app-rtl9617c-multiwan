@@ -31,6 +31,7 @@ return view.extend({
 			ipaddr: '',
 			netmask: '255.255.255.0',
 			gateway: '',
+			split_dns: '',
 			mtu: '',
 			ipv6: 'auto',
 			defaultroute: true,
@@ -104,6 +105,7 @@ return view.extend({
 		var fIp = E('input', { 'type': 'text', 'value': s.ipaddr || '', 'placeholder': '192.168.100.2' });
 		var fMask = E('input', { 'type': 'text', 'value': s.netmask || '255.255.255.0', 'placeholder': '255.255.255.0' });
 		var fGw = E('input', { 'type': 'text', 'value': s.gateway || '', 'placeholder': '192.168.100.1' });
+		var fSplitDns = E('input', { 'type': 'text', 'value': s.split_dns || '', 'placeholder': _('202.96.128.86 (blank = auto ISP Peer DNS)') });
 		var fMtu = E('input', { 'type': 'text', 'value': s.mtu || '', 'placeholder': '1492 / 1500' });
 		var fIpv6 = E('select', {}, [
 			E('option', { 'value': 'auto', 'selected': (s.ipv6 || 'auto') !== '0' ? 'selected' : null }, _('Auto (DHCPv6 / SLAAC)')),
@@ -163,6 +165,7 @@ return view.extend({
 			E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Degraded Latency Threshold (ms, 0=off)')), fDegLat ]),
 			E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Probe Method')), fProbeMethod ]),
 			E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Probe Targets (comma-separated)')), fProbeTargets ]),
+			E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Per-WAN Split DNS IPv4 (Anti-Shared-CDN)')), fSplitDns ]),
 			E('div', { 'class': 'mw-field', 'style': 'display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end' }, [
 				E('label', { 'class': 'mw-check' }, [ fDefaultRoute, _('Default Route / Policy Table') ]),
 				E('label', { 'class': 'mw-check' }, [ fPeerDns, _('Use ISP Peer DNS') ]),
@@ -293,6 +296,7 @@ return view.extend({
 								ipaddr: fIp.value.trim(),
 								netmask: fMask.value.trim(),
 								gateway: fGw.value.trim(),
+								split_dns: fSplitDns.value.trim(),
 								mtu: fMtu.value.trim(),
 								ipv6: fIpv6.value,
 								defaultroute: fDefaultRoute.checked ? '1' : '0',
@@ -362,10 +366,13 @@ return view.extend({
 		});
 
 		/* Layer 1: WAN Services Table */
+		var splitDnsBySvc = (st && st.split_dns && st.split_dns.by_svc) || {};
 		var svcRows = services.map(function(s) {
 			var effUp = s.uplink_dev || defaultUplink;
 			var isEthUp = presentPorts.indexOf(effUp) >= 0;
 			var vidLabel = s.vid ? ('VID ' + s.vid + (s.pcp ? ('.p' + s.pcp) : '')) : _('Untagged');
+			var sdInfo = splitDnsBySvc[s.id];
+			var sdLine = (sdInfo && sdInfo.ip) ? ('DNS: ' + sdInfo.ip + (sdInfo.source === 'split_dns' ? '' : ' (auto)')) : '';
 			return E('tr', {}, [
 				E('td', {}, [
 					E('strong', {}, s.name || s.id),
@@ -380,7 +387,10 @@ return view.extend({
 				]),
 				E('td', { 'class': 'mw-mono' }, s.macaddr || _('Auto')),
 				E('td', { 'class': 'mw-mono' }, (s.mode === 'pppoe' || s.mode === 'dhcp' || s.mode === 'static')
-					? (s.defaultroute === false ? _('Intranet (Main Tbl)') : ('P' + s.priority + ' / W' + s.weight))
+					? [
+						E('div', {}, s.defaultroute === false ? _('Intranet (Main Tbl)') : ('P' + s.priority + ' / W' + s.weight)),
+						sdLine ? E('div', { 'style': 'color:var(--mw-muted);font-size:11px' }, sdLine) : ''
+					]
 					: (s.isolate ? _('Isolated') : _('Shared'))),
 				E('td', {}, E('div', { 'class': 'mw-actions' }, [
 					E('button', {
