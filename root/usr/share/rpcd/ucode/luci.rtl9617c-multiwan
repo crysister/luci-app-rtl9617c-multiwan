@@ -774,6 +774,123 @@ return {
 			}
 		},
 
+		save_existing_wan: {
+			args: {
+				iface: '',
+				proto: '',
+				device: '',
+				username: '',
+				password: '',
+				ipaddr: '',
+				netmask: '',
+				gateway: '',
+				mtu: '',
+				ipv6: ''
+			},
+			call: function(req) {
+				let raw_if = topo.valid_iface_name(req.args.iface ?? '');
+				if (!raw_if)
+					return { ok: false, error: 'Invalid OpenWrt interface name' };
+
+				let u = cursor();
+				let cfg = topo.load_config(u);
+				let netifd = hw.read_netifd_interfaces();
+				let ew_all = topo.discover_existing_wans(u, netifd, cfg);
+				let ew = ew_all.by_iface[raw_if];
+				if (!ew || !ew.editable)
+					return { ok: false, error: sprintf('OpenWrt interface "%s" is not directly editable here', raw_if) };
+
+				let proto = lc(trim('' + (req.args.proto ?? '')));
+				if (index(topo.IMPORTABLE_WAN_PROTOS, proto) < 0)
+					return { ok: false, error: 'Unsupported protocol (use dhcp, pppoe, or static)' };
+
+				let dev = topo.valid_iface_name(req.args.device ?? '');
+				if (!dev || dev == 'lo' || dev == 'br-lan')
+					return { ok: false, error: 'Invalid WAN device name' };
+
+				let mtu_s = trim('' + (req.args.mtu ?? ''));
+				if (mtu_s != '') {
+					if (!match(mtu_s, /^[0-9]+$/))
+						return { ok: false, error: 'Invalid MTU value' };
+					let mtu_n = int(mtu_s);
+					if (mtu_n < 68 || mtu_n > 9200)
+						return { ok: false, error: 'MTU must be between 68 and 9200' };
+					mtu_s = '' + mtu_n;
+				}
+
+				let ipaddr = '', netmask = '', gateway = '';
+				if (proto == 'static') {
+					ipaddr = topo.valid_ipv4(req.args.ipaddr ?? '');
+					if (!ipaddr)
+						return { ok: false, error: 'Invalid static IPv4 address' };
+					netmask = topo.valid_ipv4(req.args.netmask ?? '');
+					if (!netmask)
+						return { ok: false, error: 'Invalid subnet mask' };
+					let gw_raw = trim('' + (req.args.gateway ?? ''));
+					if (gw_raw != '') {
+						gateway = topo.valid_ipv4(gw_raw);
+						if (!gateway)
+							return { ok: false, error: 'Invalid IPv4 gateway' };
+					}
+				}
+
+				let ipv6_s = trim('' + (req.args.ipv6 ?? ''));
+				if (proto == 'pppoe' && ipv6_s != '' && ipv6_s != 'auto' && ipv6_s != '0' && ipv6_s != '1')
+					return { ok: false, error: 'Invalid PPPoE IPv6 mode' };
+
+				let user_s = trim('' + (req.args.username ?? ''));
+				if (index(user_s, '\n') >= 0 || index(user_s, '\r') >= 0)
+					return { ok: false, error: 'Invalid PPPoE username' };
+				let pass_s = '' + (req.args.password ?? '');
+				if (index(pass_s, '\n') >= 0 || index(pass_s, '\r') >= 0)
+					return { ok: false, error: 'Invalid PPPoE password' };
+
+				u.load('network');
+				if (u.get('network', raw_if) != 'interface')
+					return { ok: false, error: sprintf('UCI network.%s section not found', raw_if) };
+
+				u.set('network', raw_if, 'proto', proto);
+				u.set('network', raw_if, 'device', dev);
+				if (mtu_s != '')
+					u.set('network', raw_if, 'mtu', mtu_s);
+				else
+					u.delete('network', raw_if, 'mtu');
+
+				if (proto == 'pppoe') {
+					if (user_s != '')
+						u.set('network', raw_if, 'username', user_s);
+					else
+						u.delete('network', raw_if, 'username');
+					if (pass_s != '')
+						u.set('network', raw_if, 'password', pass_s);
+					if (ipv6_s != '')
+						u.set('network', raw_if, 'ipv6', ipv6_s);
+					else
+						u.delete('network', raw_if, 'ipv6');
+				} else if (proto == 'static') {
+					u.set('network', raw_if, 'ipaddr', ipaddr);
+					u.set('network', raw_if, 'netmask', netmask);
+					if (gateway != '')
+						u.set('network', raw_if, 'gateway', gateway);
+					else
+						u.delete('network', raw_if, 'gateway');
+				}
+
+				u.commit('network');
+				invalidate_ro_caches();
+
+				/* Reload only netifd in background so RPC returns before PPPoE/DHCP reconnects. */
+				if (access('/etc/init.d/network', 'x')) {
+					if (access('/usr/bin/flock', 'x'))
+						spawn_bg('/usr/bin/flock -x /var/run/rtl9617c-multiwan-reload.lock /etc/init.d/network reload');
+					else
+						spawn_bg('/etc/init.d/network reload');
+				}
+
+				return { ok: true, iface: raw_if, proto: proto, device: dev };
+			}
+		},
+
 		delete_service: {
 			args: { id: '' },
 			call: function(req) {

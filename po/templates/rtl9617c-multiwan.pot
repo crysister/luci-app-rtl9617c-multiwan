@@ -2460,3 +2460,54 @@ msgstr ""
 
 msgid "zero-drop"
 msgstr ""
+
+msgid "Edit Native"
+msgstr ""
+
+msgid "Edit Native OpenWrt WAN"
+msgstr ""
+
+msgid "Edits native /etc/config/network directly without enabling Multi-WAN or altering LAN ports or the firewall. Saving reloads this interface."
+msgstr ""
+
+msgid "Firewall"
+msgstr ""
+
+msgid "Interfaces / VLAN / Bridge"
+msgstr ""
+
+msgid "Manage single or multiple broadband lines, compile safe bridges, VLANs, isolated ports, and macvlan stacks without conflicting with IPTV v2 or hardware multicast."
+msgstr ""
+
+msgid "Manual"
+msgstr ""
+
+msgid "Multi-WAN Orchestrator is currently in Standby (disabled). Click Enable & Apply to activate your configured services and port bindings."
+msgstr ""
+
+msgid "Native interface"
+msgstr ""
+
+msgid "Need custom VLANs, bridges, IPv6 PD, or firewall zones? Open native OpenWrt settings:"
+msgstr ""
+
+msgid "Off"
+msgstr ""
+
+msgid "PPPoE IPv6 Negotiation"
+msgstr ""
+
+msgid "Save & Reload Interface"
+msgstr ""
+
+msgid "Single-WAN users can click Edit Native to modify OpenWrt WAN settings directly without enabling Multi-WAN. To add failover, load balancing, or port steering, use One-Click Bind (zero PPPoE/DHCP drop)."
+msgstr ""
+
+msgid "Static Address"
+msgstr ""
+
+msgid "WAN Device"
+msgstr ""
+
+msgid "saved and reloading."
+msgstr ""

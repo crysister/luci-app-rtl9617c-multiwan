@@ -1530,5 +1530,34 @@ let c_v24_imp = topo.compile_topology({
 }, { present_ports: ['lan1', 'lan2', 'lan3', 'lan4'], existing_wans: mock_existing_wans });
 assert_true('v24_mode_b_import_replace_iface_ok', c_v24_imp.ok && length(c_v24_imp.plan.replace_ifaces) == 1 && c_v24_imp.plan.replace_ifaces[0] == 'wan');
 
+/* 15.5 discover_existing_wans editable guard & password non-leakage (ONU Internet consolidation) */
+let mock_uci = {
+	load: function(pkg) { return true; },
+	foreach: function(pkg, stype, cb) {
+		if (pkg == 'firewall' && stype == 'zone') {
+			cb({ '.name': 'cfg02', name: 'wan', network: ['wan', 'wan_static', 'wan_cidr', 'wan_legacy', 'wan_imp'] });
+		} else if (pkg == 'network' && stype == 'interface') {
+			cb({ '.name': 'wan', proto: 'pppoe', device: 'pon0.3961', username: 'user1', password: 'secret_pw', mtu: '1492', ipv6: 'auto' });
+			cb({ '.name': 'wan_static', proto: 'static', device: 'lan4', ipaddr: '192.168.100.2', netmask: '255.255.255.0', gateway: '192.168.100.1' });
+			cb({ '.name': 'wan_cidr', proto: 'static', device: 'lan3', ipaddr: '10.0.0.2/24' });
+			cb({ '.name': 'wan_legacy', proto: 'dhcp', ifname: 'eth0' });
+			cb({ '.name': 'wan_imp', proto: 'pppoe', device: 'pon0.41', username: 'user2', password: 'secret2', disabled: '1' });
+		}
+	}
+};
+let disc_cfg = {
+	services: [
+		{ id: 'svc_bind', mode: 'existing', bind_iface: 'wan' },
+		{ id: 'svc_imp', mode: 'pppoe', replace_iface: 'wan_imp' }
+	]
+};
+let disc = topo.discover_existing_wans(mock_uci, {}, disc_cfg);
+assert_true('v24_disc_bound_pppoe_editable', disc.by_iface.wan && disc.by_iface.wan.editable === true && disc.by_iface.wan.ipv6_cfg == 'auto');
+assert_true('v24_disc_no_password_leak', disc.by_iface.wan && !exists(disc.by_iface.wan, 'password'));
+assert_true('v24_disc_static_editable_with_cfg', disc.by_iface.wan_static && disc.by_iface.wan_static.editable === true && disc.by_iface.wan_static.ipaddr_cfg == '192.168.100.2' && disc.by_iface.wan_static.netmask_cfg == '255.255.255.0' && disc.by_iface.wan_static.gateway_cfg == '192.168.100.1');
+assert_true('v24_disc_cidr_not_editable', disc.by_iface.wan_cidr && disc.by_iface.wan_cidr.editable === false);
+assert_true('v24_disc_legacy_ifname_not_editable', disc.by_iface.wan_legacy && disc.by_iface.wan_legacy.editable === false);
+assert_true('v24_disc_mode_b_imported_not_editable', disc.by_iface.wan_imp && disc.by_iface.wan_imp.editable === false);
+
 print(sprintf('test_multiwan.uc: %d passed, %d failed\n', passed, failed));
 exit(failed == 0 ? 0 : 1);

@@ -2468,3 +2468,54 @@ msgstr "接管原接口"
 
 msgid "zero-drop"
 msgstr "零断网"
+
+msgid "Edit Native"
+msgstr "编辑原生配置"
+
+msgid "Edit Native OpenWrt WAN"
+msgstr "编辑原生 OpenWrt 宽带接口"
+
+msgid "Edits native /etc/config/network directly without enabling Multi-WAN or altering LAN ports or the firewall. Saving reloads this interface."
+msgstr "直接修改原生 /etc/config/network，不会开启多宽带引擎，也不会改动 LAN 口或防火墙；保存后仅重载该接口。"
+
+msgid "Firewall"
+msgstr "防火墙"
+
+msgid "Interfaces / VLAN / Bridge"
+msgstr "接口 / VLAN / 桥接"
+
+msgid "Manage single or multiple broadband lines, compile safe bridges, VLANs, isolated ports, and macvlan stacks without conflicting with IPTV v2 or hardware multicast."
+msgstr "统一管理单线或多线宽带，自动编译安全网桥、VLAN、端口隔离与 macvlan 栈，不与 IPTV v2 或硬件组播冲突。"
+
+msgid "Manual"
+msgstr "手动"
+
+msgid "Multi-WAN Orchestrator is currently in Standby (disabled). Click Enable & Apply to activate your configured services and port bindings."
+msgstr "多宽带总控当前处于待机状态（未启用）。点击「启用并应用」即可激活已配置的业务线路与端口绑定。"
+
+msgid "Native interface"
+msgstr "原生接口"
+
+msgid "Need custom VLANs, bridges, IPv6 PD, or firewall zones? Open native OpenWrt settings:"
+msgstr "需要自定义 VLAN、网桥、IPv6 前缀委派或防火墙区域？可直接进入原生 OpenWrt 设置："
+
+msgid "Off"
+msgstr "关闭"
+
+msgid "PPPoE IPv6 Negotiation"
+msgstr "PPPoE IPv6 协商"
+
+msgid "Save & Reload Interface"
+msgstr "保存并重载接口"
+
+msgid "Single-WAN users can click Edit Native to modify OpenWrt WAN settings directly without enabling Multi-WAN. To add failover, load balancing, or port steering, use One-Click Bind (zero PPPoE/DHCP drop)."
+msgstr "单宽带用户可直接点击「编辑原生配置」修改 OpenWrt 宽带参数，无需开启多宽带；如需多线主备、叠加或端口分流，可点击「一键纳管绑定（零断网）」。"
+
+msgid "Static Address"
+msgstr "静态地址"
+
+msgid "WAN Device"
+msgstr "WAN 设备"
+
+msgid "saved and reloading."
+msgstr "已保存并正在重载。"

@@ -72,6 +72,13 @@ var callAdoptExistingWan = rpc.declare({
 	reject: true
 });
 
+var callSaveExistingWan = rpc.declare({
+	object: 'luci.rtl9617c-multiwan',
+	method: 'save_existing_wan',
+	params: [ 'iface', 'proto', 'device', 'username', 'password', 'ipaddr', 'netmask', 'gateway', 'mtu', 'ipv6' ],
+	reject: true
+});
+
 var callDeleteService = rpc.declare({
 	object: 'luci.rtl9617c-multiwan',
 	method: 'delete_service',
@@ -1000,6 +1007,7 @@ return baseclass.extend({
 	callSaveGlobal: callSaveGlobal,
 	callSaveService: callSaveService,
 	callAdoptExistingWan: callAdoptExistingWan,
+	callSaveExistingWan: callSaveExistingWan,
 	callDeleteService: callDeleteService,
 	callSavePortBinds: callSavePortBinds,
 	callSavePool: callSavePool,

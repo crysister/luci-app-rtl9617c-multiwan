@@ -27,6 +27,7 @@
 					"save_global",
 					"save_service",
 					"adopt_existing_wan",
+					"save_existing_wan",
 					"delete_service",
 					"save_port_binds",
 					"save_pool",

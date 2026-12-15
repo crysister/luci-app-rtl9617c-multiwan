@@ -377,6 +377,93 @@ return view.extend({
 		]);
 	},
 
+	openExistingWanModal: function(ew, onSaved) {
+		var curProto = ew.proto || 'dhcp';
+		var fProto = E('select', {}, [
+			E('option', { 'value': 'dhcp', 'selected': curProto === 'dhcp' ? 'selected' : null }, 'DHCP / IPoE'),
+			E('option', { 'value': 'pppoe', 'selected': curProto === 'pppoe' ? 'selected' : null }, 'PPPoE'),
+			E('option', { 'value': 'static', 'selected': curProto === 'static' ? 'selected' : null }, _('Static Address'))
+		]);
+		var fDev = E('input', { 'type': 'text', 'value': ew.device || '', 'placeholder': 'pon0 / pon0.41' });
+		var fUser = E('input', { 'type': 'text', 'value': ew.username || '', 'placeholder': _('PPPoE account') });
+		var fPass = E('input', { 'type': 'password', 'value': '', 'placeholder': _('(leave blank to keep unchanged)') });
+		var curV6 = ew.ipv6_cfg || 'auto';
+		var fIpv6 = E('select', {}, [
+			E('option', { 'value': 'auto', 'selected': (curV6 !== '0' && curV6 !== '1') ? 'selected' : null }, _('Auto')),
+			E('option', { 'value': '0', 'selected': curV6 === '0' ? 'selected' : null }, _('Off')),
+			E('option', { 'value': '1', 'selected': curV6 === '1' ? 'selected' : null }, _('Manual'))
+		]);
+		var fIp = E('input', { 'type': 'text', 'value': ew.ipaddr_cfg || '', 'placeholder': '192.168.100.2' });
+		var fMask = E('input', { 'type': 'text', 'value': ew.netmask_cfg || '255.255.255.0', 'placeholder': '255.255.255.0' });
+		var fGw = E('input', { 'type': 'text', 'value': ew.gateway_cfg || '', 'placeholder': '192.168.100.1' });
+		var fMtu = E('input', { 'type': 'text', 'value': ew.mtu || '', 'placeholder': curProto === 'pppoe' ? '1492' : '1500' });
+
+		var pppoeBox = E('div', { 'class': 'mw-form-grid' }, [
+			E('div', { 'class': 'mw-field' }, [ E('label', {}, _('PPPoE Username')), fUser ]),
+			E('div', { 'class': 'mw-field' }, [ E('label', {}, _('PPPoE Password')), fPass ]),
+			E('div', { 'class': 'mw-field' }, [ E('label', {}, _('PPPoE IPv6 Negotiation')), fIpv6 ])
+		]);
+		var staticBox = E('div', { 'class': 'mw-form-grid' }, [
+			E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Static IPv4')), fIp ]),
+			E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Netmask')), fMask ]),
+			E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Gateway')), fGw ])
+		]);
+
+		function syncVis() {
+			var p = fProto.value;
+			pppoeBox.style.display = (p === 'pppoe') ? '' : 'none';
+			staticBox.style.display = (p === 'static') ? '' : 'none';
+			fMtu.placeholder = (p === 'pppoe') ? '1492' : '1500';
+		}
+		fProto.addEventListener('change', syncVis);
+		syncVis();
+
+		ui.showModal(_('Edit Native OpenWrt WAN') + ' (' + ew.iface + ')', [
+			E('div', { 'class': 'rtlmw' }, [
+				E('div', { 'class': 'mw-alert is-info', 'style': 'margin-bottom:10px' },
+					_('Edits native /etc/config/network directly without enabling Multi-WAN or altering LAN ports or the firewall. Saving reloads this interface.')),
+				E('div', { 'class': 'mw-form-grid' }, [
+					E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Protocol')), fProto ]),
+					E('div', { 'class': 'mw-field' }, [ E('label', {}, _('WAN Device')), fDev ]),
+					E('div', { 'class': 'mw-field' }, [ E('label', {}, _('MTU')), fMtu ])
+				]),
+				pppoeBox,
+				staticBox,
+				E('div', { 'class': 'right', 'style': 'margin-top:14px;display:flex;gap:8px;justify-content:flex-end' }, [
+					E('button', { 'class': 'btn cbi-button', 'click': ui.hideModal }, _('Cancel')),
+					E('button', {
+						'class': 'btn cbi-button cbi-button-positive',
+						'click': function() {
+							mw.callSaveExistingWan(
+								ew.iface,
+								fProto.value,
+								fDev.value.trim(),
+								fUser.value,
+								fPass.value,
+								fIp.value.trim(),
+								fMask.value.trim(),
+								fGw.value.trim(),
+								fMtu.value.trim(),
+								fIpv6.value
+							).then(function(r) {
+								if (!r || !r.ok) {
+									ui.addNotification(null, E('p', (r && r.error) || _('Save failed')), 'error');
+									return;
+								}
+								ui.hideModal();
+								ui.addNotification(null, E('p', _('Native interface') + ' ' + ew.iface + ' ' + _('saved and reloading.')), 'info');
+								if (onSaved)
+									onSaved();
+							}, function(err) {
+								ui.addNotification(null, E('p', String(err && err.message ? err.message : err)), 'error');
+							});
+						}
+					}, _('Save & Reload Interface'))
+				])
+			])
+		]);
+	},
+
 	render: function(st) {
 		var self = this;
 		var cfg = (st && st.config) || {};
@@ -399,6 +486,10 @@ return view.extend({
 
 		var bridgeSvcs = services.filter(function(s) { return s.enabled && s.mode === 'bridge'; });
 		var routeSvcs = services.filter(function(s) { return s.enabled && mw.isRouteMode(s.mode); });
+		var hasCustomPortBinds = portBinds.some(function(pb) {
+			return (pb.untagged && pb.untagged !== 'lan') || (pb.tagged && pb.tagged.length > 0);
+		});
+		var standbyNeedsEnable = !g.enabled && (services.length > 0 || hasCustomPortBinds);
 
 		var alerts = [];
 		(val.errors || []).forEach(function(e) {
@@ -407,6 +498,10 @@ return view.extend({
 		(val.warnings || []).forEach(function(w) {
 			alerts.push(E('div', { 'class': 'mw-alert is-warn' }, w.message));
 		});
+		if (standbyNeedsEnable) {
+			alerts.push(E('div', { 'class': 'mw-alert is-info' },
+				_('Multi-WAN Orchestrator is currently in Standby (disabled). Click Enable & Apply to activate your configured services and port bindings.')));
+		}
 
 		/* Layer 0: Auto-discovered Existing OpenWrt WAN Interfaces */
 		function doAdopt(ew, adoptMode) {
@@ -452,17 +547,31 @@ return view.extend({
 
 				var actionCell;
 				if (ew.bound_service_id) {
-					actionCell = mw.badge(
-						(ew.bound_mode === 'import' ? _('Imported →') : _('Bound →')) + ' ' + ew.bound_service_id,
-						'good'
-					);
-				} else {
-					var btns = [
-						E('button', {
-							'class': 'btn cbi-button cbi-button-positive',
-							'click': function() { doAdopt(ew, 'bind'); }
-						}, _('One-Click Bind (Zero-Drop)'))
+					var boundItems = [
+						mw.badge(
+							(ew.bound_mode === 'import' ? _('Imported →') : _('Bound →')) + ' ' + ew.bound_service_id,
+							'good'
+						)
 					];
+					if (ew.editable) {
+						boundItems.push(E('button', {
+							'class': 'btn cbi-button',
+							'click': function() { self.openExistingWanModal(ew, reload); }
+						}, _('Edit Native')));
+					}
+					actionCell = E('div', { 'class': 'mw-actions' }, boundItems);
+				} else {
+					var btns = [];
+					if (ew.editable) {
+						btns.push(E('button', {
+							'class': 'btn cbi-button',
+							'click': function() { self.openExistingWanModal(ew, reload); }
+						}, _('Edit Native')));
+					}
+					btns.push(E('button', {
+						'class': 'btn cbi-button cbi-button-positive',
+						'click': function() { doAdopt(ew, 'bind'); }
+					}, _('One-Click Bind (Zero-Drop)')));
 					if (ew.importable) {
 						btns.push(E('button', {
 							'class': 'btn cbi-button',
@@ -498,7 +607,7 @@ return view.extend({
 					mw.badge(existingWans.length + ' ' + _('detected'), 'info')
 				]),
 				E('p', { 'class': 'mw-subtitle', 'style': 'margin-bottom:10px' },
-					_('Already configured a broadband line in Network -> Interfaces? Use One-Click Bind to bring it into Multi-WAN with zero PPPoE/DHCP drop, without touching /etc/config/network.')),
+					_('Single-WAN users can click Edit Native to modify OpenWrt WAN settings directly without enabling Multi-WAN. To add failover, load balancing, or port steering, use One-Click Bind (zero PPPoE/DHCP drop).')),
 				E('div', { 'class': 'mw-table-wrap' }, [
 					E('table', { 'class': 'mw-table' }, [
 						E('thead', {}, E('tr', {}, [
@@ -677,18 +786,42 @@ return view.extend({
 			E('div', { 'class': 'mw-port-grid' }, portCards)
 		]);
 
-		var mainCards = existingCard ? [existingCard, svcCard, bindCard] : [svcCard, bindCard];
+		var nativeShortcuts = E('div', { 'class': 'mw-card' }, [
+			E('div', { 'class': 'mw-card-head', 'style': 'margin-bottom:0' }, [
+				E('span', { 'class': 'mw-subtitle', 'style': 'margin:0' },
+					_('Need custom VLANs, bridges, IPv6 PD, or firewall zones? Open native OpenWrt settings:')),
+				E('div', { 'class': 'mw-actions' }, [
+					E('a', { 'class': 'btn cbi-button', 'href': L.url('admin', 'network', 'network') }, _('Interfaces / VLAN / Bridge')),
+					E('a', { 'class': 'btn cbi-button', 'href': L.url('admin', 'network', 'firewall') }, _('Firewall'))
+				])
+			])
+		]);
+
+		var mainCards = (existingCard ? [existingCard, svcCard, bindCard] : [svcCard, bindCard]).concat([nativeShortcuts]);
 		return E('div', { 'class': 'rtlmw' }, [
 			E('div', { 'class': 'mw-header' }, [
 				E('div', {}, [
 					E('div', { 'class': 'mw-eyebrow' }, _('Layer 1 & 2 Topology Orchestrator')),
 					E('h2', {}, _('WAN Services & Port Binding Matrix')),
 					E('p', { 'class': 'mw-subtitle' },
-						_('Automatically compiles safe bridges, VLANs, isolated ports, and macvlan stacks without conflicting with IPTV v2 or hardware multicast.'))
+						_('Manage single or multiple broadband lines, compile safe bridges, VLANs, isolated ports, and macvlan stacks without conflicting with IPTV v2 or hardware multicast.'))
 				]),
 				E('div', { 'class': 'mw-actions' }, [
 					E('button', { 'class': 'btn cbi-button', 'click': function() { mw.showPreviewModal(); } }, _('Preview Topology')),
-					E('button', { 'class': 'btn cbi-button cbi-button-action', 'click': function() { mw.runApply(reload); } }, _('Apply Now'))
+					E('button', {
+						'class': 'btn cbi-button cbi-button-action',
+						'click': function() {
+							if (standbyNeedsEnable) {
+								mw.callSaveGlobal({ enabled: '1' }).then(function() {
+									return mw.runApply(reload);
+								}, function(err) {
+									ui.addNotification(null, E('p', String(err && err.message ? err.message : err)), 'error');
+								});
+							} else {
+								mw.runApply(reload);
+							}
+						}
+					}, standbyNeedsEnable ? _('Enable & Apply') : _('Apply Now'))
 				])
 			])
 		].concat(alerts, mainCards));

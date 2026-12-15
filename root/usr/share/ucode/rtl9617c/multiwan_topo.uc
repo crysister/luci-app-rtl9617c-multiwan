@@ -602,18 +602,24 @@ export function discover_existing_wans(u, netifd, cfg) {
 					v6_by_dev[dev] = sec;
 				return;
 			}
+			let raw_ip = s.ipaddr;
+			let ip_str = (type(raw_ip) == 'array') ? '' : trim('' + (raw_ip ?? ''));
+			let ip_complex = (type(raw_ip) == 'array') || (index(ip_str, '/') >= 0);
 			push(raw_ifaces, {
 				iface: sec,
 				proto: proto,
 				device: dev,
+				has_device: trim('' + (s.device || '')) != '',
 				disabled: is_truthy(s.disabled ?? '0'),
 				managed: (s[MANAGED_TAG] == '1' || substr(sec, 0, length(MANAGED_PREFIX)) == MANAGED_PREFIX),
 				ip4table: trim('' + (s.ip4table ?? '')),
 				username: trim('' + (s.username ?? '')),
-				ipaddr: trim('' + (s.ipaddr ?? '')),
+				ipaddr: ip_str,
+				ipaddr_complex: ip_complex,
 				netmask: trim('' + (s.netmask ?? '')),
 				gateway: trim('' + (s.gateway ?? '')),
 				mtu: trim('' + (s.mtu ?? '')),
+				ipv6_cfg: trim('' + (s.ipv6 ?? '')),
 				macaddr: trim('' + (s.macaddr ?? ''))
 			});
 		});
@@ -690,9 +696,14 @@ export function discover_existing_wans(u, netifd, cfg) {
 			uptime: nif ? (nif.uptime || 0) : 0,
 			in_wan_zone: exists(wan_zone_nets, ifn),
 			username: r.username,
+			ipaddr_cfg: r.ipaddr_complex ? '' : r.ipaddr,
+			netmask_cfg: r.netmask,
+			gateway_cfg: r.gateway,
+			ipv6_cfg: r.ipv6_cfg,
 			mtu: r.mtu,
 			macaddr: mac,
 			importable: index(IMPORTABLE_WAN_PROTOS, r.proto) >= 0,
+			editable: index(IMPORTABLE_WAN_PROTOS, r.proto) >= 0 && r.has_device && !r.ipaddr_complex && bound_mode != 'import',
 			bound_service_id: bound_sid,
 			bound_mode: bound_mode
 		};
