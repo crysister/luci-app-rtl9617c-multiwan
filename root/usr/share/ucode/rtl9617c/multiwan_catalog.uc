@@ -210,12 +210,20 @@ export function merge_port_ranges(raw_ports) {
  * Automatically reuses `/usr/share/rtl9617c-qos-v2/app_signatures.json` (378 apps) when present,
  * falling back cleanly to the built-in compact catalog when qos-v2 is not installed.
  */
+let _app_catalog_cache = { key: '', data: null };
+let _isp_db_cache = { sig: '', data: null };
+
 export function load_app_catalog(custom_path) {
 	let path = custom_path || QOS_V2_APP_CATALOG_PATH;
+	let st_info = (path && access(path, 'r')) ? stat(path) : null;
+	let cache_key = st_info ? sprintf('%s:%d:%d', path, st_info.mtime || 0, st_info.size || 0) : ('fallback:' + (path || ''));
+	if (_app_catalog_cache.data && _app_catalog_cache.key == cache_key)
+		return _app_catalog_cache.data;
+
 	let parsed = null;
 	let source_kind = 'fallback';
 
-	if (path && access(path, 'r')) {
+	if (st_info) {
 		let raw = readfile(path);
 		if (raw && trim(raw) != '') {
 			try {
@@ -280,7 +288,7 @@ export function load_app_catalog(custom_path) {
 			cat_by_id[cid].count++;
 	}
 
-	return {
+	let result = {
 		version: '' + (base.version || 'unknown'),
 		source: '' + (base.source || ''),
 		source_kind: source_kind,
@@ -292,6 +300,8 @@ export function load_app_catalog(custom_path) {
 		apps_by_cat: apps_by_cat,
 		app_count: length(apps)
 	};
+	_app_catalog_cache = { key: cache_key, data: result };
+	return result;
 }
 
 /**
@@ -514,18 +524,33 @@ export function inspect_isp_db(opts) {
 	let o = opts || {};
 	let custom_dir = o.custom_dir || ISP_CUSTOM_DIR;
 	let builtin_dir = o.builtin_dir || ISP_BUILTIN_DIR;
-	let out = [];
 
+	let sig_parts = [custom_dir, builtin_dir];
+	let stats = {};
 	for (let id in VALID_ISPS) {
 		let meta = ISP_META[id];
 		let bpath = builtin_dir + '/' + meta.file;
 		let cpath = custom_dir + '/' + meta.file;
-		let bcnt = count_cidr_lines(bpath);
-		let ccnt = count_cidr_lines(cpath);
+		let bs = access(bpath, 'r') ? stat(bpath) : null;
+		let cs = access(cpath, 'r') ? stat(cpath) : null;
+		stats[id] = { bpath: bpath, cpath: cpath, bs: bs, cs: cs };
+		push(sig_parts, sprintf('%s:%d:%d:%d:%d', id,
+			bs ? (bs.mtime || 0) : 0, bs ? (bs.size || 0) : 0,
+			cs ? (cs.mtime || 0) : 0, cs ? (cs.size || 0) : 0));
+	}
+	let sig = join('|', sig_parts);
+	if (_isp_db_cache.data && _isp_db_cache.sig == sig)
+		return _isp_db_cache.data;
+
+	let out = [];
+	for (let id in VALID_ISPS) {
+		let meta = ISP_META[id];
+		let st_rec = stats[id];
+		let bcnt = st_rec.bs ? count_cidr_lines(st_rec.bpath) : 0;
+		let ccnt = st_rec.cs ? count_cidr_lines(st_rec.cpath) : 0;
 		let has_custom = ccnt > 0;
 		let source = has_custom ? 'custom' : (bcnt > 0 ? 'builtin' : 'missing');
-		let active_path = has_custom ? cpath : (bcnt > 0 ? bpath : '');
-		let st = active_path != '' ? stat(active_path) : null;
+		let st = has_custom ? st_rec.cs : (bcnt > 0 ? st_rec.bs : null);
 		push(out, {
 			id: id,
 			name: meta.name,
@@ -536,6 +561,7 @@ export function inspect_isp_db(opts) {
 			mtime: st ? (st.mtime || 0) : 0
 		});
 	}
+	_isp_db_cache = { sig: sig, data: out };
 	return out;
 }
 

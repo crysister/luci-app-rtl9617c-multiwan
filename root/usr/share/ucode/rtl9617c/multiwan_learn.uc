@@ -6,6 +6,7 @@
 //   L4: White-box discovery & human-in-the-loop override snapshot
 'use strict';
 
+import { access, open } from 'fs';
 import * as topo from 'rtl9617c.multiwan_topo';
 import * as nft from 'rtl9617c.multiwan_nft';
 import * as catalog_mod from 'rtl9617c.multiwan_catalog';
@@ -49,33 +50,68 @@ export function extract_root_domain(host) {
 	return last2;
 }
 
-export function ipv4_slash24(ip) {
-	let v = topo.valid_ipv4(ip);
-	if (!v)
+function parse_ipv4_octets(ip) {
+	if (type(ip) != 'string' || length(ip) < 7 || length(ip) > 15)
 		return null;
-	let p = split(v, '.');
-	return sprintf('%s.%s.%s.0/24', p[0], p[1], p[2]);
+	let p = split(ip, '.');
+	if (length(p) != 4)
+		return null;
+	let out = [];
+	for (let i = 0; i < 4; i++) {
+		let s = p[i];
+		let sl = length(s);
+		if (sl == 0 || sl > 3)
+			return null;
+		let v = 0;
+		for (let j = 0; j < sl; j++) {
+			let ch = ord(s, j);
+			if (ch < 48 || ch > 57)
+				return null;
+			v = v * 10 + (ch - 48);
+		}
+		if (v > 255)
+			return null;
+		push(out, v);
+	}
+	return out;
+}
+
+export function ipv4_slash24(ip) {
+	let o = parse_ipv4_octets(trim('' + (ip ?? '')));
+	if (!o)
+		return null;
+	return sprintf('%d.%d.%d.0/24', o[0], o[1], o[2]);
 }
 
 export function is_private_or_bypass_v4(ip) {
-	let v = topo.valid_ipv4(ip);
-	if (!v)
+	let o = parse_ipv4_octets(trim('' + (ip ?? '')));
+	if (!o)
 		return true;
-	for (let c in nft.BYPASS_V4) {
-		if (nft.ipv4_in_cidr(v, c))
-			return true;
-	}
+	let a = o[0], b = o[1];
+	if (a == 0 || a == 10 || a == 127 || a >= 224)
+		return true;
+	if (a == 100 && b >= 64 && b <= 127)
+		return true;
+	if (a == 169 && b == 254)
+		return true;
+	if (a == 172 && b >= 16 && b <= 31)
+		return true;
+	if (a == 192 && b == 168)
+		return true;
+	if (a == 198 && (b == 18 || b == 19))
+		return true;
 	return false;
 }
 
 export function is_lan_private_v4(ip) {
-	let v = topo.valid_ipv4(ip);
-	if (!v)
+	let o = parse_ipv4_octets(trim('' + (ip ?? '')));
+	if (!o)
 		return false;
-	return nft.ipv4_in_cidr(v, '10.0.0.0/8') ||
-		nft.ipv4_in_cidr(v, '172.16.0.0/12') ||
-		nft.ipv4_in_cidr(v, '192.168.0.0/16') ||
-		nft.ipv4_in_cidr(v, '100.64.0.0/10');
+	let a = o[0], b = o[1];
+	return a == 10 ||
+		(a == 172 && b >= 16 && b <= 31) ||
+		(a == 192 && b == 168) ||
+		(a == 100 && b >= 64 && b <= 127);
 }
 
 export function is_lan_private_v6(ip) {
@@ -147,9 +183,46 @@ export function is_ignored(ig, host, ip, p24) {
 	return false;
 }
 
+function parse_audit_line(raw_line) {
+	let line = trim(raw_line);
+	if (line == '')
+		return null;
+	let cols = split(line, '\t');
+	if (length(cols) < 16)
+		return null;
+	let seq = int(cols[0] || 0);
+	let app_raw = trim(cols[12] || '');
+	let app_id = (app_raw == '' || app_raw == '-') ? '' : replace(app_raw, /^cat_/, '');
+	let app_name = trim(cols[13] || '');
+	if (app_name == '-')
+		app_name = '';
+	let host = trim(cols[14] || '');
+	if (host == '-')
+		host = '';
+
+	return {
+		seq: seq,
+		ts: int(cols[1] || 0),
+		family: int(cols[2] || 4),
+		proto: int(cols[3] || 6),
+		src_ip: trim(cols[4] || ''),
+		sport: int(cols[5] || 0),
+		dst_ip: trim(cols[6] || ''),
+		dport: int(cols[7] || 0),
+		mac: lc(trim(cols[8] || '')),
+		cos: int(cols[9] || -1),
+		source: trim(cols[10] || ''),
+		audit_grp: int(cols[11] || 0),
+		app_id: app_id,
+		app_name: replace(app_name, /_/g, ' '),
+		host: lc(host),
+		bytes: int(cols[15] || 0)
+	};
+}
+
 /**
  * Incrementally parse /proc/rtl9617c_dpi/audit_log (newest first, descending seq).
- * Stops immediately once seq <= last_seq for true O(delta) runtime cost.
+ * Streams lines with index() and stops immediately once seq <= last_seq or max_events reached.
  */
 export function parse_audit_log_delta(raw, last_seq, max_events) {
 	let lim = max_events || 512;
@@ -159,51 +232,68 @@ export function parse_audit_log_delta(raw, last_seq, max_events) {
 	if (!raw || raw == '')
 		return { max_seq: lseq, events: evs };
 
-	for (let raw_line in split(raw, '\n')) {
-		let line = trim(raw_line);
-		if (line == '')
+	let pos = 0;
+	let total = length(raw);
+	while (pos < total) {
+		let nl = index(raw, '\n', pos);
+		let raw_line = (nl >= 0) ? substr(raw, pos, nl - pos) : substr(raw, pos);
+		pos = (nl >= 0) ? (nl + 1) : total;
+
+		let ev = parse_audit_line(raw_line);
+		if (!ev)
 			continue;
-		let cols = split(line, '\t');
-		if (length(cols) < 16)
-			continue;
-		let seq = int(cols[0] || 0);
-		if (seq <= lseq)
+		if (ev.seq <= lseq)
 			break;
-		if (seq > max_seen)
-			max_seen = seq;
+		if (ev.seq > max_seen)
+			max_seen = ev.seq;
+		push(evs, ev);
 		if (length(evs) >= lim)
-			continue;
-
-		let app_raw = trim(cols[12] || '');
-		let app_id = (app_raw == '' || app_raw == '-') ? '' : replace(app_raw, /^cat_/, '');
-		let app_name = trim(cols[13] || '');
-		if (app_name == '-')
-			app_name = '';
-		let host = trim(cols[14] || '');
-		if (host == '-')
-			host = '';
-
-		push(evs, {
-			seq: seq,
-			ts: int(cols[1] || 0),
-			family: int(cols[2] || 4),
-			proto: int(cols[3] || 6),
-			src_ip: trim(cols[4] || ''),
-			sport: int(cols[5] || 0),
-			dst_ip: trim(cols[6] || ''),
-			dport: int(cols[7] || 0),
-			mac: lc(trim(cols[8] || '')),
-			cos: int(cols[9] || -1),
-			source: trim(cols[10] || ''),
-			audit_grp: int(cols[11] || 0),
-			app_id: app_id,
-			app_name: replace(app_name, /_/g, ' '),
-			host: lc(host),
-			bytes: int(cols[15] || 0)
-		});
+			break;
 	}
 
 	/* Reverse into chronological (oldest -> newest) order for deterministic state updates. */
+	let chrono = [];
+	for (let i = length(evs) - 1; i >= 0; i--)
+		push(chrono, evs[i]);
+
+	return { max_seq: max_seen, events: chrono };
+}
+
+/**
+ * Zero-bloat line-streaming reader for /proc/rtl9617c_dpi/audit_log.
+ * Reads ONLY the newest lines until seq <= last_seq or max_events is satisfied,
+ * avoiding 600KB+ whole-file allocations on every RPC/daemon tick.
+ */
+export function read_audit_log_delta_file(path, last_seq, max_events) {
+	let p = path || DPI_AUDIT_LOG;
+	let lim = max_events || 512;
+	let lseq = int(last_seq || 0);
+	let max_seen = lseq;
+	let evs = [];
+	if (!p || !access(p, 'r'))
+		return { max_seq: lseq, events: evs };
+
+	let fh = open(p, 'r');
+	if (!fh)
+		return { max_seq: lseq, events: evs };
+
+	while (true) {
+		let raw_line = fh.read('line');
+		if (raw_line == null || raw_line == '')
+			break;
+		let ev = parse_audit_line(raw_line);
+		if (!ev)
+			continue;
+		if (ev.seq <= lseq)
+			break;
+		if (ev.seq > max_seen)
+			max_seen = ev.seq;
+		push(evs, ev);
+		if (length(evs) >= lim)
+			break;
+	}
+	fh.close();
+
 	let chrono = [];
 	for (let i = length(evs) - 1; i >= 0; i--)
 		push(chrono, evs[i]);

@@ -112,7 +112,7 @@ msgstr ""
 msgid "Bridge"
 msgstr ""
 
-msgid "Bridge: "
+msgid "Bridge:"
 msgstr ""
 
 msgid "Broadband Line 1"
@@ -268,7 +268,7 @@ msgstr ""
 msgid "Flush failed"
 msgstr ""
 
-msgid "Flushed conntrack & hardware flows for "
+msgid "Flushed conntrack & hardware flows for"
 msgstr ""
 
 msgid "Game UDP to Line 1"
@@ -490,7 +490,7 @@ msgstr ""
 msgid "Pool Mode"
 msgstr ""
 
-msgid "Pool: "
+msgid "Pool:"
 msgstr ""
 
 msgid "Port bindings saved. Preview or Apply to activate."
@@ -646,7 +646,7 @@ msgstr ""
 msgid "Static IPv4"
 msgstr ""
 
-msgid "Steer LAN Port -> "
+msgid "Steer LAN Port ->"
 msgstr ""
 
 msgid "Sticky"
@@ -715,7 +715,7 @@ msgstr ""
 msgid "WAN Services & Port Binding Matrix"
 msgstr ""
 
-msgid "WAN: "
+msgid "WAN:"
 msgstr ""
 
 msgid "Weight / Isolation"
@@ -745,7 +745,7 @@ msgstr ""
 msgid "Auto (DHCPv6 / SLAAC)"
 msgstr ""
 
-msgid "Claimed as WAN uplink by: "
+msgid "Claimed as WAN uplink by:"
 msgstr ""
 
 msgid "Conflicting downstream port binding detected; click Save Port Bindings to clear it."
@@ -967,7 +967,7 @@ msgstr ""
 msgid "Downlink RX"
 msgstr ""
 
-msgid "Egress WAN: "
+msgid "Egress WAN:"
 msgstr ""
 
 msgid "Either Downlink or Uplink"
@@ -1396,7 +1396,7 @@ msgstr ""
 msgid "IPTV tbl 108"
 msgstr ""
 
-msgid "IPv4 CIDR Entries (overrides built-in baseline for "
+msgid "IPv4 CIDR Entries (overrides built-in baseline for"
 msgstr ""
 
 msgid "ISP CIDR database updated successfully."
@@ -1414,7 +1414,7 @@ msgstr ""
 msgid "Import failed"
 msgstr ""
 
-msgid "Imported "
+msgid "Imported"
 msgstr ""
 
 msgid "Mainland China (CN)"
@@ -1516,7 +1516,7 @@ msgstr ""
 msgid "prefixes"
 msgstr ""
 
-msgid "prefixes for "
+msgid "prefixes for"
 msgstr ""
 
 msgid "/24 Banned · TTL 60s · Kill-Switch Shielded"
@@ -1534,7 +1534,7 @@ msgstr ""
 msgid "Active Protection"
 msgstr ""
 
-msgid "Added to self-learning exclusion list: "
+msgid "Added to self-learning exclusion list:"
 msgstr ""
 
 msgid "Affected Rules"
@@ -1591,7 +1591,7 @@ msgstr ""
 msgid "Exclude IP"
 msgstr ""
 
-msgid "Excluded Shared CDN IP: "
+msgid "Excluded Shared CDN IP:"
 msgstr ""
 
 msgid "Flows / Traffic"
@@ -1666,7 +1666,7 @@ msgstr ""
 msgid "Pin as Permanent Explicit Rule (Human Override)"
 msgstr ""
 
-msgid "Pinned permanent explicit rule: "
+msgid "Pinned permanent explicit rule:"
 msgstr ""
 
 msgid "Pretrained 1D-TCN ready — add routed WANs and enable orchestrator to forecast per-WAN congestion."
@@ -1894,7 +1894,7 @@ msgstr ""
 msgid "Copy"
 msgstr ""
 
-msgid "Current: "
+msgid "Current:"
 msgstr ""
 
 msgid "Custom Pro Topology"
@@ -1936,7 +1936,7 @@ msgstr ""
 msgid "Excluded"
 msgstr ""
 
-msgid "Excluded from Auto-Pilot: "
+msgid "Excluded from Auto-Pilot:"
 msgstr ""
 
 msgid "Export"
@@ -2098,10 +2098,10 @@ msgstr ""
 msgid "Need custom Multi-WAN pools, PCC/Overflow algorithms, China ISP CIDR updates, or raw IP-Sets?"
 msgstr ""
 
-msgid "No active routed WAN services found yet. Add your broadband lines in Services & Port Binding first. "
+msgid "No active routed WAN services found yet. Add your broadband lines in Services & Port Binding first."
 msgstr ""
 
-msgid "No broadband lines configured yet. "
+msgid "No broadband lines configured yet."
 msgstr ""
 
 msgid "No custom routing rules yet. Your chosen Scenario & Auto-Pilot handle all traffic automatically — add a rule only when you want to pin a specific app, website, or device to one broadband line."
@@ -2188,19 +2188,19 @@ msgstr ""
 msgid "Promote failed"
 msgstr ""
 
-msgid "Promoted "
+msgid "Promoted"
 msgstr ""
 
-msgid "Promoted rule: "
+msgid "Promoted rule:"
 msgstr ""
 
-msgid "Promoted to permanent rule: "
+msgid "Promoted to permanent rule:"
 msgstr ""
 
 msgid "Quick Add Traffic Rule"
 msgstr ""
 
-msgid "Ready: "
+msgid "Ready:"
 msgstr ""
 
 msgid "Real-time multi-line throughput, smart session persistence, P2P aggregation, 8-stage kernel pipeline inspector, 1D-TCN forecasting, and 0% CPU FE hardware offload."
@@ -2230,7 +2230,7 @@ msgstr ""
 msgid "Scene Mode"
 msgstr ""
 
-msgid "Scene activated: "
+msgid "Scene activated:"
 msgstr ""
 
 msgid "Search 378 apps (e.g. WeChat, Bilibili, Steam, Honor of Kings)..."

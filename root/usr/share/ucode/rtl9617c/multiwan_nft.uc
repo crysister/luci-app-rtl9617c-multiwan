@@ -962,13 +962,31 @@ export function build_ip_rules(compiled) {
 /* ---- Pure Route Simulation Helpers (for Visual Dashboard Route Simulator) ---- */
 
 function ipv4_to_u32(ip) {
-	let m = match(trim('' + (ip ?? '')), /^([0-9]+)\.([0-9]+)\.([0-9]+)\.([0-9]+)$/);
-	if (!m)
+	let s = trim('' + (ip ?? ''));
+	let sl = length(s);
+	if (sl < 7 || sl > 15)
 		return null;
-	let a = int(m[1]), b = int(m[2]), c = int(m[3]), d = int(m[4]);
-	if (a > 255 || b > 255 || c > 255 || d > 255)
+	let p = split(s, '.');
+	if (length(p) != 4)
 		return null;
-	return ((a * 16777216) + (b * 65536) + (c * 256) + d);
+	let acc = 0;
+	for (let i = 0; i < 4; i++) {
+		let tok = p[i];
+		let tl = length(tok);
+		if (tl == 0 || tl > 3)
+			return null;
+		let v = 0;
+		for (let j = 0; j < tl; j++) {
+			let ch = ord(tok, j);
+			if (ch < 48 || ch > 57)
+				return null;
+			v = v * 10 + (ch - 48);
+		}
+		if (v > 255)
+			return null;
+		acc = (acc * 256) + v;
+	}
+	return acc;
 }
 
 export function ipv4_in_cidr(ip, cidr) {
@@ -985,10 +1003,7 @@ export function ipv4_in_cidr(ip, cidr) {
 	if (plen >= 32)
 		return ip_n == net_n;
 	let shift = 32 - plen;
-	let div = 1;
-	for (let i = 0; i < shift; i++)
-		div *= 2;
-	return int(ip_n / div) == int(net_n / div);
+	return (ip_n >> shift) == (net_n >> shift);
 }
 
 export function port_in_spec(port, spec) {

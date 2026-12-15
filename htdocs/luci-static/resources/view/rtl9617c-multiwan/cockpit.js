@@ -12,7 +12,17 @@ return view.extend({
 
 	load: function() {
 		mw.ensureCss();
-		return Promise.all([ mw.callStatus(), mw.callTelemetry(), mw.callLearnStatus(), mw.callAutopilotStatus() ]);
+		return Promise.all([ mw.callStatus(), mw.callTelemetry(), mw.callAutopilotStatus() ]).then(function(triple) {
+			var st0 = triple[0] || {};
+			if (mw.getUiMode(st0) === 'pro') {
+				return mw.callLearnStatus().then(function(lrn) {
+					return [ triple[0], triple[1], lrn, triple[2] ];
+				}, function() {
+					return [ triple[0], triple[1], {}, triple[2] ];
+				});
+			}
+			return [ triple[0], triple[1], null, triple[2] ];
+		});
 	},
 
 	openPinModal: function(item, st, onDone) {
@@ -23,10 +33,10 @@ return view.extend({
 		var pools = (cfg.pools || []).filter(function(p) { return p.enabled; });
 		var tgtOpts = [];
 		svcs.forEach(function(s, i) {
-			tgtOpts.push(E('option', { 'value': s.id, 'selected': i === 0 ? 'selected' : null }, _('WAN: ') + (s.name || s.id)));
+			tgtOpts.push(E('option', { 'value': s.id, 'selected': i === 0 ? 'selected' : null }, _('WAN:') + ' ' + (s.name || s.id)));
 		});
 		pools.forEach(function(p) {
-			tgtOpts.push(E('option', { 'value': 'pool:' + p.id }, _('Pool: ') + (p.name || p.id)));
+			tgtOpts.push(E('option', { 'value': 'pool:' + p.id }, _('Pool:') + ' ' + (p.name || p.id)));
 		});
 		var fTarget = E('select', {}, tgtOpts.length ? tgtOpts : [ E('option', { 'value': '', 'selected': 'selected' }, _('No Routed WAN Available')) ]);
 		var defDom = item.root_domain || (item.host && item.host.indexOf('.') >= 0 && item.host.indexOf(':') < 0 && !/^[0-9./]+$/.test(item.host) ? item.host : '');
@@ -60,7 +70,7 @@ return view.extend({
 									return;
 								}
 								ui.hideModal();
-								ui.addNotification(null, E('p', _('Pinned permanent explicit rule: ') + res.id), 'info');
+								ui.addNotification(null, E('p', _('Pinned permanent explicit rule:') + ' ' + res.id), 'info');
 								if (onDone)
 									onDone();
 							});
@@ -204,7 +214,7 @@ return view.extend({
 				var tone = res.action === 'steer' ? 'info' : (res.action === 'reject' ? 'danger' : 'warn');
 				var headline = '';
 				if (res.action === 'steer' && res.egress) {
-					headline = _('Egress WAN: ') + (res.egress.name || res.egress.service_id) +
+					headline = _('Egress WAN:') + ' ' + (res.egress.name || res.egress.service_id) +
 						' (' + res.egress.service_id + ' · tbl ' + (res.egress.table_id || '-') +
 						' · ' + (res.egress.mark_hex || '-') + ')' +
 						(res.sticky_hit ? (' · ' + _('Session Persistence HIT') + ' (' + mw.fmtDuration(res.sticky_ttl) + ')') : '');
@@ -417,7 +427,7 @@ return view.extend({
 				'class': 'mw-chart-tab' + (state.metric === tb.id ? ' is-active' : ''),
 				'click': function() {
 					state.metric = tb.id;
-					self.rerender(state);
+					self.rerender(state, { liveOnly: true });
 				}
 			}, tb.label);
 		}));
@@ -766,7 +776,7 @@ return view.extend({
 					'click': function() {
 						mw.callFlushWan(s.id).then(function(r) {
 							ui.addNotification(null, E('p', r.ok
-								? (_('Flushed conntrack & hardware flows for ') + s.id)
+								? (_('Flushed conntrack & hardware flows for') + ' ' + s.id)
 								: (r.error || _('Flush failed'))), r.ok ? 'info' : 'error');
 						});
 					}
@@ -900,7 +910,7 @@ return view.extend({
 									'class': 'btn cbi-button cbi-button-negative',
 									'click': function() {
 										mw.callIgnoreLearned(it.key).then(function() {
-											ui.addNotification(null, E('p', _('Added to self-learning exclusion list: ') + it.key), 'info');
+											ui.addNotification(null, E('p', _('Added to self-learning exclusion list:') + ' ' + it.key), 'info');
 											refreshLearn();
 										});
 									}
@@ -921,7 +931,7 @@ return view.extend({
 						'class': 'btn cbi-button cbi-button-negative',
 						'click': function() {
 							mw.callIgnoreLearned(a.ip).then(function() {
-								ui.addNotification(null, E('p', _('Excluded Shared CDN IP: ') + a.ip), 'info');
+								ui.addNotification(null, E('p', _('Excluded Shared CDN IP:') + ' ' + a.ip), 'info');
 								refreshLearn();
 							});
 						}
@@ -997,7 +1007,7 @@ return view.extend({
 									'class': 'btn cbi-button cbi-button-negative',
 									'click': function() {
 										mw.callIgnoreLearned(igKey).then(function() {
-											ui.addNotification(null, E('p', _('Added to self-learning exclusion list: ') + igKey), 'info');
+											ui.addNotification(null, E('p', _('Added to self-learning exclusion list:') + ' ' + igKey), 'info');
 											refreshLearn();
 										});
 									}
@@ -1154,11 +1164,15 @@ return view.extend({
 			var wanCardsWrap = wanCardEls.length
 				? E('div', { 'class': 'mw-wan-cards' }, wanCardEls)
 				: E('div', { 'class': 'mw-card' }, E('div', { 'class': 'mw-empty' }, [
-					_('No broadband lines configured yet. '),
+					_('No broadband lines configured yet.'),
+					' ',
 					E('a', { 'href': L.url('admin/onu/multiwan/services'), 'style': 'font-weight:700;color:var(--mw-accent)' }, _('Add Broadband Lines →'))
 				]));
 
-			return E('div', {}, alerts.concat([ sceneKpis, wanCardsWrap, dashSplit, pipeCard, apCard, evCard ]));
+			return {
+				live: E('div', {}, alerts.concat([ sceneKpis, wanCardsWrap, dashSplit, pipeCard ])),
+				detail: E('div', {}, [ apCard, evCard ])
+			};
 		}
 
 		/* ==================== PRO MODE COCKPIT (CCIE / Senior NetOps) ==================== */
@@ -1230,27 +1244,44 @@ return view.extend({
 			proBody
 		]);
 
-		return E('div', {}, alerts.concat([ kpis, dashSplit, pipeCard, proKernelCard, apCard, learnCard, ruleCard, svcCard, synergyCard, evCard ]));
+		return {
+			live: E('div', {}, alerts.concat([ kpis, dashSplit, pipeCard ])),
+			detail: E('div', {}, [ proKernelCard, apCard, learnCard, ruleCard, svcCard, synergyCard, evCard ])
+		};
 	},
 
-	rerender: function(state) {
-		if (!state.bodySlot)
+	rerender: function(state, opts) {
+		var o = opts || {};
+		var liveOnly = !!o.liveOnly;
+		if (!state.liveSlot || !state.detailSlot)
 			return;
-		state.bodySlot.innerHTML = '';
-		state.bodySlot.appendChild(this.buildDashboard(state.status, state.telemetry, state.learn, state.autopilot, state));
+		var parts = this.buildDashboard(state.status, state.telemetry, state.learn, state.autopilot, state);
+		state.liveSlot.innerHTML = '';
+		state.liveSlot.appendChild(parts.live);
+		if (!liveOnly) {
+			/* Never wipe interactive detail cards while user is actively interacting with a control inside detailSlot */
+			var ae = document.activeElement;
+			var userBusy = !o.forceDetail && ae && state.detailSlot.contains(ae) &&
+				(ae.tagName === 'SELECT' || ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA');
+			if (!userBusy) {
+				state.detailSlot.innerHTML = '';
+				state.detailSlot.appendChild(parts.detail);
+			}
+		}
 	},
 
 	render: function(initial) {
 		var self = this;
 		var st0 = (initial && initial[0]) || {};
 		var tel0 = (initial && initial[1]) || {};
-		var lrn0 = (initial && initial[2]) || {};
+		var lrn0 = (initial && initial[2]) || null;
 		var ap0 = (initial && initial[3]) || {};
 		var g = (st0.config && st0.config.global) || {};
 		var state = {
 			status: st0,
 			telemetry: tel0,
-			learn: lrn0,
+			learn: lrn0 || {},
+			learnLoaded: !!lrn0,
 			autopilot: ap0,
 			uiMode: mw.getUiMode(st0),
 			metric: 'rx',
@@ -1258,8 +1289,10 @@ return view.extend({
 			proTab: 'rules',
 			proInspect: null,
 			tick: 0,
+			lastIdleFlows: (tel0.summary && tel0.summary.fe_flows_total) || 0,
 			headerSlot: E('div'),
-			bodySlot: E('div')
+			liveSlot: E('div'),
+			detailSlot: E('div')
 		};
 
 		function buildHeader() {
@@ -1279,7 +1312,17 @@ return view.extend({
 				mw.buildModeToggle(state.uiMode, function(nextMode) {
 					state.uiMode = nextMode;
 					renderHeader();
-					self.rerender(state);
+					if (nextMode === 'pro' && !state.learnLoaded) {
+						mw.callLearnStatus().then(function(l) {
+							state.learn = l || {};
+							state.learnLoaded = true;
+							self.rerender(state, { forceDetail: true });
+						}, function() {
+							self.rerender(state, { forceDetail: true });
+						});
+					} else {
+						self.rerender(state, { forceDetail: true });
+					}
 				})
 			];
 			if (isPro) {
@@ -1314,31 +1357,55 @@ return view.extend({
 		}
 
 		renderHeader();
-		this.rerender(state);
+		this.rerender(state, { forceDetail: true });
 
-		var pollSec = Math.max(2, Math.min(10, Number(g.telemetry_interval) || 2));
+		/* Adaptive visibility-aware polling: slow & quiet in standby, fast live-slot-only updates when active */
+		var pollSec = g.enabled ? Math.max(3, Math.min(10, Number(g.telemetry_interval) || 3)) : 12;
 		poll.add(function() {
+			if (document.hidden)
+				return Promise.resolve();
 			state.tick++;
+			var curG = (state.status && state.status.config && state.status.config.global) || g;
+			if (!curG.enabled) {
+				return mw.callTelemetry().then(function(t) {
+					if (!t || !t.ok)
+						return;
+					state.telemetry = t;
+					var nf = (t.summary && t.summary.fe_flows_total) || 0;
+					if (nf !== state.lastIdleFlows) {
+						state.lastIdleFlows = nf;
+						self.rerender(state, { liveOnly: true });
+					}
+				}, function() {});
+			}
 			var needFull = (state.tick % 5 === 0);
-			var req = needFull
-				? Promise.all([ mw.callStatus(), mw.callTelemetry(), mw.callLearnStatus(), mw.callAutopilotStatus() ])
-				: mw.callTelemetry().then(function(t) { return [ state.status, t, state.learn, state.autopilot ]; });
-			return req.then(function(quad) {
-				if (quad[0] && quad[0].ok)
-					state.status = quad[0];
-				if (quad[1] && quad[1].ok)
-					state.telemetry = quad[1];
-				if (quad[2] && quad[2].ok)
-					state.learn = quad[2];
-				if (quad[3] && quad[3].ok)
-					state.autopilot = quad[3];
-				self.rerender(state);
+			if (!needFull) {
+				return mw.callTelemetry().then(function(t) {
+					if (t && t.ok) {
+						state.telemetry = t;
+						self.rerender(state, { liveOnly: true });
+					}
+				}, function() {});
+			}
+			var reqs = [ mw.callStatus(), mw.callTelemetry(), mw.callAutopilotStatus() ];
+			if (state.uiMode === 'pro')
+				reqs.push(mw.callLearnStatus());
+			return Promise.all(reqs).then(function(res) {
+				if (res[0] && res[0].ok) state.status = res[0];
+				if (res[1] && res[1].ok) state.telemetry = res[1];
+				if (res[2] && res[2].ok) state.autopilot = res[2];
+				if (res[3] && res[3].ok) {
+					state.learn = res[3];
+					state.learnLoaded = true;
+				}
+				self.rerender(state, { liveOnly: false });
 			}, function() {});
 		}, pollSec);
 
 		return E('div', { 'class': 'rtlmw' }, [
 			state.headerSlot,
-			state.bodySlot
+			state.liveSlot,
+			state.detailSlot
 		]);
 	}
 });

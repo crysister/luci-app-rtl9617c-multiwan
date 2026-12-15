@@ -13,6 +13,14 @@ import * as learn from 'rtl9617c.multiwan_learn';
 import * as autopilot from 'rtl9617c.multiwan_autopilot';
 
 const APPLY_BIN = '/usr/libexec/rtl9617c-multiwan-apply';
+let _compact_cat_cache = { ref: null, data: null };
+let _learn_fb_cache = { ts: 0, data: null };
+let _ap_fb_cache = { ts: 0, data: null };
+
+function invalidate_ro_caches() {
+	_learn_fb_cache = { ts: 0, data: null };
+	_ap_fb_cache = { ts: 0, data: null };
+}
 
 function spawn_bg(cmd) {
 	system(['/bin/sh', '-c', '( ' + cmd + ' ) </dev/null >/dev/null 2>&1 &']);
@@ -220,6 +228,35 @@ function resolve_sim_dst(raw_dst, fam) {
 
 function build_telemetry_fallback(u) {
 	let cfg = topo.load_config(u);
+	let fe = hw.read_fe_telemetry();
+	if (!cfg.global.enabled) {
+		return {
+			ok: true,
+			running: false,
+			updated: time(),
+			interval: cfg.global.telemetry_interval || 2,
+			summary: {
+				total_rx_bps: 0,
+				total_tx_bps: 0,
+				total_down_mbps: 0,
+				total_up_mbps: 0,
+				online_wans: 0,
+				total_wans: 0,
+				fe_flows_total: (fe.flows && fe.flows.total) || 0,
+				fe_flows_v4: (fe.flows && fe.flows.ipv4) || 0,
+				fe_flows_v6: (fe.flows && fe.flows.ipv6) || 0,
+				sticky_total: 0,
+				dom_set_total: 0,
+				p2p_packets: 0,
+				p2p_bytes: 0,
+				p2p_ep_count: 0
+			},
+			wans: {},
+			pools: {},
+			nft: { available: false, svc_counters: {}, rule_counters: {}, sticky_hits: {}, pool_picks: {}, sticky_counts: {}, dom_set_counts: {}, isp_set_counts: {}, split_dns_counters: {}, proxy_out_counters: {} },
+			history: []
+		};
+	}
 	let compiled = topo.compile_topology(cfg, {
 		present_ports: topo.present_lan_ports(),
 		iptv_v2: topo.inspect_iptv_v2(u),
@@ -227,7 +264,6 @@ function build_telemetry_fallback(u) {
 	});
 	let netifd = hw.read_netifd_interfaces();
 	let trk = hw.read_trackd_state();
-	let fe = hw.read_fe_telemetry();
 	let nft_tel = hw.read_nft_telemetry({ include_entries: false });
 	let wans = {};
 	let online = 0, total = 0, down_sum = 0, up_sum = 0;
@@ -527,6 +563,7 @@ return {
 						u.delete('rtl9617c_multiwan', 'global', 'learn_ignore');
 				}
 				u.commit('rtl9617c_multiwan');
+				invalidate_ro_caches();
 				if (ap_toggled) {
 					notify_ap_reload();
 					let cfg_after = topo.load_config(u);
@@ -838,6 +875,8 @@ return {
 		list_app_catalog: {
 			call: function() {
 				let cat = catalog_mod.load_app_catalog();
+				if (_compact_cat_cache.ref === cat && _compact_cat_cache.data)
+					return _compact_cat_cache.data;
 				let compact_apps = [];
 				for (let a in (cat.apps || [])) {
 					push(compact_apps, {
@@ -849,7 +888,7 @@ return {
 						domains_preview: slice(a.domains || [], 0, 3)
 					});
 				}
-				return {
+				let res = {
 					ok: true,
 					version: cat.version,
 					source: cat.source,
@@ -858,6 +897,8 @@ return {
 					categories: cat.categories,
 					apps: compact_apps
 				};
+				_compact_cat_cache = { ref: cat, data: res };
+				return res;
 			}
 		},
 
@@ -928,14 +969,19 @@ return {
 
 		learn_status: {
 			call: function() {
+				let now = time();
 				let u = cursor();
 				let cfg = topo.load_config(u);
 				let st = hw.read_learn_state();
-				if (st && st.ok && (time() - (st.updated || 0)) <= 30) {
+				if (st && st.ok && (now - (st.updated || 0)) <= 30) {
 					st.learn_ignore = cfg.global.learn_ignore || [];
 					return st;
 				}
-				/* Live read-only discovery fallback even when trackd or orchestrator is idle */
+				if (_learn_fb_cache.data && (now - _learn_fb_cache.ts) <= 4) {
+					_learn_fb_cache.data.learn_ignore = cfg.global.learn_ignore || [];
+					return _learn_fb_cache.data;
+				}
+				/* Live read-only discovery fallback (streaming audit_log reader — zero 600KB split) */
 				let compiled = topo.compile_topology(cfg, {
 					present_ports: topo.present_lan_ports(),
 					iptv_v2: topo.inspect_iptv_v2(u),
@@ -944,16 +990,16 @@ return {
 				let app_cat = catalog_mod.load_app_catalog();
 				let mem = learn.make_learn_memory();
 				let raw_flows = access(learn.DPI_FLOWS_PROC, 'r') ? readfile(learn.DPI_FLOWS_PROC) : null;
-				let raw_audit = access(learn.DPI_AUDIT_LOG, 'r') ? readfile(learn.DPI_AUDIT_LOG) : null;
-				let flows = learn.parse_dpi_flows(raw_flows, 512);
-				let delta = learn.parse_audit_log_delta(raw_audit, 0, 120);
+				let flows = learn.parse_dpi_flows(raw_flows, 256);
+				let delta = learn.read_audit_log_delta_file(learn.DPI_AUDIT_LOG, 0, 120);
 				mem.recent_events = delta.events;
-				let snap = learn.build_discovery_snapshot(mem, flows, compiled, cfg, app_cat, null, time());
+				let snap = learn.build_discovery_snapshot(mem, flows, compiled, cfg, app_cat, null, now);
 				snap.learn_enabled = !!cfg.global.learn_enabled;
 				snap.tcn_enabled = !!(cfg.global.learn_enabled && cfg.global.learn_tcn_enabled);
 				snap.tcn_available = !!access(learn.TCN_BIN, 'x');
 				snap.tcn_factors = {};
 				snap.learn_ignore = cfg.global.learn_ignore || [];
+				_learn_fb_cache = { ts: now, data: snap };
 				return snap;
 			}
 		},
@@ -1063,38 +1109,49 @@ return {
 
 		autopilot_status: {
 			call: function() {
+				let now = time();
 				let u = cursor();
 				let cfg = topo.load_config(u);
+				let rt = null;
+				if (access(topo.AUTOPILOT_RUNTIME_PATH, 'r')) {
+					try { rt = json(readfile(topo.AUTOPILOT_RUNTIME_PATH)); } catch (e) {}
+				}
+				if (rt && rt.ok && (now - (rt.updated_at || 0)) <= 20 && cfg.global.autopilot_enabled)
+					return rt;
+				let ap = autopilot.load_autopilot_state();
+				if (!ap && _ap_fb_cache.data && (now - _ap_fb_cache.ts) <= 4) {
+					_ap_fb_cache.data.enabled = !!cfg.global.autopilot_enabled;
+					_ap_fb_cache.data.trial_hours = cfg.global.autopilot_trial_hours;
+					return _ap_fb_cache.data;
+				}
 				let trk = hw.read_trackd_state();
 				let compiled = topo.compile_topology(cfg, {
 					present_ports: topo.present_lan_ports(),
 					iptv_v2: topo.inspect_iptv_v2(u),
 					qos_v2: topo.inspect_qos_v2(u)
 				});
-				let rt = null;
-				if (access(topo.AUTOPILOT_RUNTIME_PATH, 'r')) {
-					try { rt = json(readfile(topo.AUTOPILOT_RUNTIME_PATH)); } catch (e) {}
-				}
-				let ap = autopilot.load_autopilot_state();
-				if (rt && rt.ok && (time() - (rt.updated_at || 0)) <= 20 && cfg.global.autopilot_enabled)
-					return rt;
 				/* Always return persisted scoreboard even when Auto-Pilot is OFF (exportable & inspectable). */
+				let seeded_ro = false;
 				if (!ap) {
-					ap = autopilot.make_autopilot_state(time(), cfg.global.autopilot_trial_hours);
+					seeded_ro = true;
+					ap = autopilot.make_autopilot_state(now, cfg.global.autopilot_trial_hours);
 					let app_cat = catalog_mod.load_app_catalog();
 					let raw_flows = access(learn.DPI_FLOWS_PROC, 'r') ? readfile(learn.DPI_FLOWS_PROC) : null;
-					let raw_audit = access(learn.DPI_AUDIT_LOG, 'r') ? readfile(learn.DPI_AUDIT_LOG) : null;
-					let flows = learn.parse_dpi_flows(raw_flows, 256);
-					let delta = learn.parse_audit_log_delta(raw_audit, 0, 120);
-					autopilot.ingest_dpi_candidates(ap, delta.events, flows, app_cat, cfg, {}, time());
+					let flows = learn.parse_dpi_flows(raw_flows, 128);
+					let delta = learn.read_audit_log_delta_file(learn.DPI_AUDIT_LOG, 0, 120);
+					autopilot.ingest_dpi_candidates(ap, delta.events, flows, app_cat, cfg, {}, now);
 				}
-				return autopilot.build_autopilot_snapshot(ap, cfg, compiled, trk.wans || {}, time());
+				let snap = autopilot.build_autopilot_snapshot(ap, cfg, compiled, trk.wans || {}, now);
+				if (seeded_ro)
+					_ap_fb_cache = { ts: now, data: snap };
+				return snap;
 			}
 		},
 
 		autopilot_probe_now: {
 			args: { key: '' },
 			call: function(req) {
+				invalidate_ro_caches();
 				let u = cursor();
 				let cfg = topo.load_config(u);
 				let compiled = topo.compile_topology(cfg, {
@@ -1108,8 +1165,7 @@ return {
 				let ap = autopilot.load_autopilot_state() || autopilot.make_autopilot_state(now, cfg.global.autopilot_trial_hours);
 				let app_cat = catalog_mod.load_app_catalog();
 				let raw_flows = access(learn.DPI_FLOWS_PROC, 'r') ? readfile(learn.DPI_FLOWS_PROC) : null;
-				let raw_audit = access(learn.DPI_AUDIT_LOG, 'r') ? readfile(learn.DPI_AUDIT_LOG) : null;
-				autopilot.ingest_dpi_candidates(ap, learn.parse_audit_log_delta(raw_audit, 0, 120).events,
+				autopilot.ingest_dpi_candidates(ap, learn.read_audit_log_delta_file(learn.DPI_AUDIT_LOG, 0, 120).events,
 					learn.parse_dpi_flows(raw_flows, 256), app_cat, cfg, {}, now);
 
 				let wan_specs = [];
@@ -1205,6 +1261,7 @@ return {
 
 		reset_autopilot: {
 			call: function() {
+				invalidate_ro_caches();
 				let res = run_json([APPLY_BIN, 'reset_autopilot']);
 				let u = cursor();
 				let cfg = topo.load_config(u);

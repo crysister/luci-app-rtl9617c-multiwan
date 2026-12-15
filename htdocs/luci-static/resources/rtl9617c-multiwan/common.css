@@ -161,10 +161,34 @@ html[data-argon-mode] .rtlmw {
 	margin-bottom: 14px;
 }
 
+.rtlmw h3,
+.rtlmw .mw-card-head h3,
 .rtlmw .mw-card-title {
 	margin: 0;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: none;
+	box-shadow: none;
+	width: auto;
+	height: auto;
+	display: inline-block;
 	font-size: 15px;
-	font-weight: 600;
+	font-weight: 700;
+	line-height: 1.35;
+	color: var(--mw-text);
+}
+
+.rtlmw h4 {
+	margin: 0 0 8px;
+	padding: 0;
+	border: 0;
+	background: none;
+	box-shadow: none;
+	width: auto;
+	height: auto;
+	font-size: 13px;
+	font-weight: 700;
 	color: var(--mw-text);
 }
 
@@ -768,17 +792,21 @@ html[data-argon-mode] .rtlmw {
 	gap: 2px;
 }
 
-.rtlmw .mw-mode-btn {
+.rtlmw .mw-mode-btn,
+.rtlmw button.mw-mode-btn {
 	border: 0;
 	background: transparent;
 	color: var(--mw-muted);
 	font-size: 12px;
 	font-weight: 600;
+	height: auto;
+	min-height: 0;
 	padding: 5px 13px;
 	border-radius: 999px;
 	cursor: pointer;
 	line-height: 1.25;
 	white-space: nowrap;
+	box-shadow: none;
 	transition: background .16s ease, color .16s ease, box-shadow .16s ease;
 }
 
@@ -792,31 +820,57 @@ html[data-argon-mode] .rtlmw {
 	box-shadow: 0 2px 6px rgba(0, 0, 0, .14);
 }
 
-/* ---- Consumer Scene Mode Wizard Cards (matching iptv-v2 refined family) ---- */
-.rtlmw .mw-scene-grid {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(215px, 1fr));
-	gap: 12px;
-	margin-bottom: 14px;
+.rtlmw button.mw-chart-tab,
+.rtlmw .mw-chip button,
+.rtlmw .mw-order-btns button {
+	height: auto;
+	min-height: 0;
+	line-height: 1.3;
 }
 
-.rtlmw .mw-scene-card {
+/* ---- Consumer Scene Mode Wizard Cards (matching iptv-v2 refined family, Argon/Vantage-safe) ---- */
+.rtlmw .mw-scene-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+	gap: 14px;
+	margin-bottom: 16px;
+	align-items: stretch;
+}
+
+.rtlmw .mw-scene-card,
+.rtlmw button.mw-scene-card {
 	position: relative;
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
+	justify-content: flex-start;
+	align-items: stretch;
+	gap: 10px;
+	width: 100%;
+	height: auto;
+	min-height: 112px;
 	padding: 15px 16px;
 	border-radius: var(--mw-radius);
 	border: 1.5px solid var(--mw-border);
 	background: var(--mw-inset);
+	color: var(--mw-text);
 	cursor: pointer;
 	text-align: left;
+	white-space: normal;
+	overflow: hidden;
+	line-height: 1.45;
+	box-shadow: none;
+	user-select: none;
 	transition: border-color .16s ease, background .16s ease, transform .12s ease, box-shadow .16s ease;
 }
 
 .rtlmw .mw-scene-card:hover {
 	border-color: var(--mw-accent);
 	transform: translateY(-1px);
+}
+
+.rtlmw .mw-scene-card:focus-visible {
+	outline: 2px solid var(--mw-accent);
+	outline-offset: 2px;
 }
 
 .rtlmw .mw-scene-card.is-selected {
@@ -829,6 +883,7 @@ html[data-argon-mode] .rtlmw {
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
+	flex-wrap: wrap;
 	gap: 8px;
 }
 
@@ -838,7 +893,9 @@ html[data-argon-mode] .rtlmw {
 	gap: 8px;
 	font-size: 14px;
 	font-weight: 700;
+	line-height: 1.3;
 	color: var(--mw-text);
+	min-width: 0;
 }
 
 .rtlmw .mw-scene-ico {
@@ -864,6 +921,9 @@ html[data-argon-mode] .rtlmw {
 	font-size: 12px;
 	line-height: 1.55;
 	color: var(--mw-muted);
+	white-space: normal;
+	word-break: break-word;
+	flex: 1 1 auto;
 }
 
 .rtlmw .mw-scene-drawer {

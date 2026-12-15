@@ -490,9 +490,8 @@ while (true) {
 			if (!cached_catalog)
 				cached_catalog = catalog_mod.load_app_catalog();
 
-			let raw_audit = access(learn.DPI_AUDIT_LOG, 'r') ? readfile(learn.DPI_AUDIT_LOG) : null;
+			let delta = learn.read_audit_log_delta_file(learn.DPI_AUDIT_LOG, learn_mem.last_seq, 512);
 			let raw_flows = access(learn.DPI_FLOWS_PROC, 'r') ? readfile(learn.DPI_FLOWS_PROC) : null;
-			let delta = learn.parse_audit_log_delta(raw_audit, learn_mem.last_seq, 512);
 			learn_mem.last_seq = delta.max_seq;
 			let dpi_flows = learn.parse_dpi_flows(raw_flows, 512);
 

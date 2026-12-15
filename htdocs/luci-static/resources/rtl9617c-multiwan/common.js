@@ -273,7 +273,7 @@ function ensureCss() {
 	var link = document.createElement('link');
 	link.id = 'rtl9617c-multiwan-css';
 	link.rel = 'stylesheet';
-	link.href = L.resource('rtl9617c-multiwan/common.css') + '?v=20261214v23';
+	link.href = L.resource('rtl9617c-multiwan/common.css') + '?v=20261215v231';
 	document.head.appendChild(link);
 }
 
@@ -553,7 +553,7 @@ function openExportModal(defaultScope, defaultFmt) {
 			}
 			lastFile = res.filename || lastFile;
 			fOut.value = res.content || '';
-			metaBar.textContent = _('Ready: ') + lastFile + ' · ' + (res.count || 0) + ' ' + _('items');
+			metaBar.textContent = _('Ready:') + ' ' + lastFile + ' · ' + (res.count || 0) + ' ' + _('items');
 		}, function(err) {
 			metaBar.textContent = String(err && err.message ? err.message : err);
 		});
@@ -641,7 +641,7 @@ function openImportModal(onDone) {
 							}
 							ui.hideModal();
 							ui.addNotification(null, E('p',
-								_('Imported ') + (res.imported_rules || 0) + ' ' + _('rules') +
+								_('Imported') + ' ' + (res.imported_rules || 0) + ' ' + _('rules') +
 								(res.imported_pools ? (', ' + res.imported_pools + ' ' + _('pools')) : '') +
 								(res.imported_ipsets ? (', ' + res.imported_ipsets + ' ' + _('IP-sets')) : '') + '.'), 'info');
 							if (onDone)
@@ -770,7 +770,7 @@ function buildAutopilotCard(apData, st, opts) {
 							ui.addNotification(null, E('p', (r && r.error) || _('Promote failed')), 'error');
 							return;
 						}
-						ui.addNotification(null, E('p', _('Promoted ') + (r.count || 0) + ' ' + _('entries into editable explicit rules.')), 'info');
+						ui.addNotification(null, E('p', _('Promoted') + ' ' + (r.count || 0) + ' ' + _('entries into editable explicit rules.')), 'info');
 						onRefresh();
 					});
 				}
@@ -833,7 +833,7 @@ function buildAutopilotCard(apData, st, opts) {
 					'click': function() {
 						callPromoteAutopilot(it.key).then(function(r) {
 							if (r && r.ok) {
-								ui.addNotification(null, E('p', _('Promoted to permanent rule: ') + it.label), 'info');
+								ui.addNotification(null, E('p', _('Promoted to permanent rule:') + ' ' + it.label), 'info');
 								onRefresh();
 							}
 						});
@@ -846,7 +846,7 @@ function buildAutopilotCard(apData, st, opts) {
 					'class': 'btn cbi-button cbi-button-negative',
 					'click': function() {
 						callIgnoreLearned(igTok).then(function() {
-							ui.addNotification(null, E('p', _('Excluded from Auto-Pilot: ') + igTok), 'info');
+							ui.addNotification(null, E('p', _('Excluded from Auto-Pilot:') + ' ' + igTok), 'info');
 							onRefresh();
 						});
 					}
@@ -910,7 +910,7 @@ function buildAutopilotCard(apData, st, opts) {
 						'click': function() {
 							callPromoteAutopilot(it.key).then(function(r) {
 								if (r && r.ok) {
-									ui.addNotification(null, E('p', _('Promoted rule: ') + it.label), 'info');
+									ui.addNotification(null, E('p', _('Promoted rule:') + ' ' + it.label), 'info');
 									onRefresh();
 								}
 							});

@@ -194,30 +194,47 @@ export function parse_conntrack_offload(text) {
 	return res;
 }
 
-export function read_fe_telemetry() {
+let _fe_tel_cache = { ts: 0, data: null };
+let _pon_tel_cache = { ts: 0, dev: '', data: null };
+let _proxy_cache = { ts: 0, data: null };
+let _kallsyms_macvlan = null;
+
+export function read_fe_telemetry(opts) {
+	let fresh = !!(opts && opts.fresh);
+	let now = time();
+	if (!fresh && _fe_tel_cache.data && (now - _fe_tel_cache.ts) <= 2)
+		return _fe_tel_cache.data;
+
 	let res_raw = readfile(FE_DEBUG_DIR + '/resources');
 	let flows_raw = readfile(FE_DEBUG_DIR + '/flows');
 	let state_raw = read_trim(FE_DEBUG_DIR + '/state');
 	let ft_raw = run_capture('/usr/sbin/nft --terse --json list flowtables inet 2>/dev/null');
 	let ft = parse_flowtables_json(ft_raw);
 
-	/* nftables 1.1.x JSON output omits flowtable "flags": ["offload"]; cross-check text output & FE state. */
+	/* nftables 1.1.x JSON output omits flowtable "flags": ["offload"]; cross-check FE state first before spawning nft. */
 	if (ft.available && !ft.hw_offload) {
-		let ft_txt = run_capture('/usr/sbin/nft list flowtables inet 2>/dev/null');
-		if ((ft_txt && index(ft_txt, 'flags offload') >= 0) ||
-		    (state_raw && match(state_raw, /bindings=([1-9][0-9]*)/))) {
+		if (state_raw && match(state_raw, /bindings=([1-9][0-9]*)/)) {
 			ft.hw_offload = true;
 			for (let f in ft.flowtables)
 				f.hw_offload = true;
+		} else {
+			let ft_txt = run_capture('/usr/sbin/nft list flowtables inet 2>/dev/null');
+			if (ft_txt && index(ft_txt, 'flags offload') >= 0) {
+				ft.hw_offload = true;
+				for (let f in ft.flowtables)
+					f.hw_offload = true;
+			}
 		}
 	}
 
-	return {
+	let res = {
 		resources: parse_fe_resources(res_raw),
 		flows: parse_fe_flows(flows_raw),
 		state_raw: state_raw,
 		flowtables: ft
 	};
+	_fe_tel_cache = { ts: now, data: res };
+	return res;
 }
 
 /**
@@ -248,6 +265,10 @@ export function parse_pon_status(raw) {
  */
 export function read_pon_telemetry(uplink_dev) {
 	let dev = uplink_dev || 'pon0';
+	let now = time();
+	if (_pon_tel_cache.data && _pon_tel_cache.dev == dev && (now - _pon_tel_cache.ts) <= 10)
+		return _pon_tel_cache.data;
+
 	let oper = read_trim('/sys/class/net/' + dev + '/operstate');
 	let carrier = read_trim('/sys/class/net/' + dev + '/carrier');
 	let mac = read_trim('/sys/class/net/' + dev + '/address');
@@ -262,7 +283,7 @@ export function read_pon_telemetry(uplink_dev) {
 		pon_ctrl = parse_pon_status(raw);
 	}
 
-	return {
+	let res = {
 		dev: dev,
 		exists: oper != null,
 		operstate: oper || 'unknown',
@@ -272,6 +293,8 @@ export function read_pon_telemetry(uplink_dev) {
 		tx_bytes: tx_bytes != null ? int(tx_bytes) : 0,
 		pon_control: pon_ctrl
 	};
+	_pon_tel_cache = { ts: now, dev: dev, data: res };
+	return res;
 }
 
 /**
@@ -299,9 +322,12 @@ export function detect_macvlan_hw_offload(fe_tel, compiled) {
 	if (!ft || !ft.hw_offload)
 		return { supported: false, reason: 'hw_flowtable_inactive' };
 
-	/* Check kernel symbol / patch hint via kallsyms when readable, or active macvlan in flowtable. */
-	let ksym = readfile('/proc/kallsyms');
-	if (ksym && index(ksym, 'macvlan_dev_fill_forward_path') >= 0)
+	/* Cache kernel symbol check once per process lifetime (kernel symbols never change at runtime). */
+	if (_kallsyms_macvlan == null) {
+		let ksym = readfile('/proc/kallsyms');
+		_kallsyms_macvlan = !!(ksym && index(ksym, 'macvlan_dev_fill_forward_path') >= 0);
+	}
+	if (_kallsyms_macvlan)
 		return { supported: true, reason: 'kernel_symbol_present' };
 
 	let mv_svcs = (compiled && compiled.plan) ? (compiled.plan.macvlan_services || []) : [];
@@ -606,6 +632,10 @@ export function read_nft_telemetry(opts) {
  * and verify Multi-WAN rule priority ordering (14050..15049) sits cleanly after them.
  */
 export function detect_transparent_proxies() {
+	let now = time();
+	if (_proxy_cache.data && (now - _proxy_cache.ts) <= 15)
+		return _proxy_cache.data;
+
 	let known = [
 		{ id: 'openclash', label: 'OpenClash', init: '/etc/init.d/openclash' },
 		{ id: 'nikki', label: 'Nikki', init: '/etc/init.d/nikki' },
@@ -629,13 +659,15 @@ export function detect_transparent_proxies() {
 		if (pref < topo.MWAN_RULE_MAIN_PREF)
 			push(proxy_prefs, { pref: pref, fwmark: m[2], table: m[3] });
 	}
-	return {
+	let out = {
 		detected: detected,
 		active_fwmark_rules: proxy_prefs,
 		mwan_pref_base: topo.MWAN_RULE_PREF_BASE,
 		hook_priority: 'mangle + 5',
 		compatible: true
 	};
+	_proxy_cache = { ts: now, data: out };
+	return out;
 }
 
 export function has_kmod_macvlan() {

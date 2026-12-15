@@ -444,12 +444,12 @@ return view.extend({
 			];
 			bridgeSvcs.forEach(function(bs) {
 				opts.push(E('option', { 'value': bs.id, 'selected': cur.untagged === bs.id ? 'selected' : null },
-					_('Bridge: ') + (bs.name || bs.id) + (bs.vid ? (' (VID ' + bs.vid + ')') : '')));
+					_('Bridge:') + ' ' + (bs.name || bs.id) + (bs.vid ? (' (VID ' + bs.vid + ')') : '')));
 			});
 			routeSvcs.forEach(function(rs) {
 				var valStr = 'routed:' + rs.id;
 				opts.push(E('option', { 'value': valStr, 'selected': cur.untagged === valStr ? 'selected' : null },
-					_('Steer LAN Port -> ') + (rs.name || rs.id)));
+					_('Steer LAN Port ->') + ' ' + (rs.name || rs.id)));
 			});
 
 			var selUntagged = E('select', { 'disabled': isWanUplink ? 'disabled' : null }, opts);
@@ -472,7 +472,7 @@ return view.extend({
 			];
 			if (isWanUplink) {
 				bodyChildren.push(E('div', { 'class': 'mw-kpi-sub', 'style': 'margin-bottom:8px' },
-					_('Claimed as WAN uplink by: ') + owners.join(', ') + ' (' + _('auto-detached from br-lan') + ')'));
+					_('Claimed as WAN uplink by:') + ' ' + owners.join(', ') + ' (' + _('auto-detached from br-lan') + ')'));
 				if (hasStaleBind) {
 					bodyChildren.push(E('div', { 'class': 'mw-alert is-warn', 'style': 'margin-bottom:8px' },
 						_('Conflicting downstream port binding detected; click Save Port Bindings to clear it.')));

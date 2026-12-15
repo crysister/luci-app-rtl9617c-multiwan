@@ -1,14 +1,13 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: luci-app-rtl9617c-multiwan 1.0.0\n"
-"PO-Revision-Date: 2026-12-13 20:15+0800\n"
-"Last-Translator: RTL9617C Team <dev@rtl9617c.local>\n"
+"Project-Id-Version: luci-app-rtl9617c-multiwan\n"
+"PO-Revision-Date: 2026-12-15 11:00+0800\n"
+"Last-Translator: crysister\n"
 "Language-Team: Chinese (Simplified)\n"
-"Language: zh_Hans\n"
+"Language: zh_CN\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"Plural-Forms: nplurals=1; plural=0;\n"
 
 msgid "(leave blank to keep unchanged)"
 msgstr "（留空则保持不变）"
@@ -121,7 +120,7 @@ msgstr "已绑定"
 msgid "Bridge"
 msgstr "桥接"
 
-msgid "Bridge: "
+msgid "Bridge:"
 msgstr "桥接透传："
 
 msgid "Broadband Line 1"
@@ -277,7 +276,7 @@ msgstr "清硬件流"
 msgid "Flush failed"
 msgstr "清理失败"
 
-msgid "Flushed conntrack & hardware flows for "
+msgid "Flushed conntrack & hardware flows for"
 msgstr "已清理该线路的 conntrack 与硬件流："
 
 msgid "Game UDP to Line 1"
@@ -499,7 +498,7 @@ msgstr "线路池标识"
 msgid "Pool Mode"
 msgstr "调度模式"
 
-msgid "Pool: "
+msgid "Pool:"
 msgstr "线路池："
 
 msgid "Port bindings saved. Preview or Apply to activate."
@@ -655,8 +654,8 @@ msgstr "静态 IP（光猫路由）"
 msgid "Static IPv4"
 msgstr "静态 IPv4 地址"
 
-msgid "Steer LAN Port -> "
-msgstr "路由口分流 → "
+msgid "Steer LAN Port ->"
+msgstr "路由口分流 →"
 
 msgid "Sticky"
 msgstr "连接粘性"
@@ -724,7 +723,7 @@ msgstr "上行业务与硬件加速实时状态"
 msgid "WAN Services & Port Binding Matrix"
 msgstr "上行业务与物理口绑定矩阵"
 
-msgid "WAN: "
+msgid "WAN:"
 msgstr "指定宽带："
 
 msgid "Weight / Isolation"
@@ -754,7 +753,7 @@ msgstr "macvlan 仅软卸载"
 msgid "Auto (DHCPv6 / SLAAC)"
 msgstr "自动（DHCPv6 / SLAAC）"
 
-msgid "Claimed as WAN uplink by: "
+msgid "Claimed as WAN uplink by:"
 msgstr "已被以下业务占用为 WAN 上联口："
 
 msgid "Conflicting downstream port binding detected; click Save Port Bindings to clear it."
@@ -858,7 +857,6 @@ msgstr "使用运营商下发 DNS"
 
 msgid "Open IPTV v2"
 msgstr "打开 IPTV v2"
-
 
 msgid "1. Multi-WAN Pools & Smart Session Persistence"
 msgstr "1. 多线策略池与智能会话保持"
@@ -977,7 +975,7 @@ msgstr "仅监测下行（RX）"
 msgid "Downlink RX"
 msgstr "下行 RX"
 
-msgid "Egress WAN: "
+msgid "Egress WAN:"
 msgstr "命中出口线路："
 
 msgid "Either Downlink or Uplink"
@@ -1406,7 +1404,7 @@ msgstr "生成的 dnsmasq nftset 与按 WAN 分流解析配置（90-rtl9617c-mul
 msgid "IPTV tbl 108"
 msgstr "IPTV 预留表 108"
 
-msgid "IPv4 CIDR Entries (overrides built-in baseline for "
+msgid "IPv4 CIDR Entries (overrides built-in baseline for"
 msgstr "IPv4 CIDR 列表（覆盖内置基线："
 
 msgid "ISP CIDR database updated successfully."
@@ -1424,8 +1422,8 @@ msgstr "手工导入自定义 CIDR 列表"
 msgid "Import failed"
 msgstr "导入失败"
 
-msgid "Imported "
-msgstr "已导入 "
+msgid "Imported"
+msgstr "已导入"
 
 msgid "Mainland China (CN)"
 msgstr "中国大陆全量（CN）"
@@ -1526,8 +1524,8 @@ msgstr "个域名缓存 IP"
 msgid "prefixes"
 msgstr "条网段"
 
-msgid "prefixes for "
-msgstr "条网段至 "
+msgid "prefixes for"
+msgstr "条网段至"
 
 msgid "/24 Banned · TTL 60s · Kill-Switch Shielded"
 msgstr "禁 /24 升格 · TTL 缩至 60s · 断线阻断豁免"
@@ -1544,7 +1542,7 @@ msgstr "操作"
 msgid "Active Protection"
 msgstr "生效护栏"
 
-msgid "Added to self-learning exclusion list: "
+msgid "Added to self-learning exclusion list:"
 msgstr "已加入自学习排除表："
 
 msgid "Affected Rules"
@@ -1601,7 +1599,7 @@ msgstr "启用全自动自学习引擎（总开关）"
 msgid "Exclude IP"
 msgstr "排除该 IP"
 
-msgid "Excluded Shared CDN IP: "
+msgid "Excluded Shared CDN IP:"
 msgstr "已将共享 CDN IP 加入排除表："
 
 msgid "Flows / Traffic"
@@ -1676,7 +1674,7 @@ msgstr "固化规则"
 msgid "Pin as Permanent Explicit Rule (Human Override)"
 msgstr "一键固化为永久显式规则（人工兜底）"
 
-msgid "Pinned permanent explicit rule: "
+msgid "Pinned permanent explicit rule:"
 msgstr "已固化为最高优永久规则："
 
 msgid "Pretrained 1D-TCN ready — add routed WANs and enable orchestrator to forecast per-WAN congestion."
@@ -1875,7 +1873,7 @@ msgid "Click \"Inspect Live Kernel\" to query real-time ip rules, policy routing
 msgstr "点击「实时核验内核」即可读取真实 ip rule、策略路由表 120–149、nftables 活跃表以及 8 阶报文转发流水线计数。"
 
 msgid "Completed multi-WAN TCP probe round ("
-msgstr "已完成一轮多线并发 TCP 建连探测（共 "
+msgstr "已完成一轮多线并发 TCP 建连探测（共"
 
 msgid "Confidence"
 msgstr "置信度"
@@ -1904,7 +1902,7 @@ msgstr "已复制到剪贴板。"
 msgid "Copy"
 msgstr "复制内容"
 
-msgid "Current: "
+msgid "Current:"
 msgstr "当前生效："
 
 msgid "Custom Pro Topology"
@@ -1946,7 +1944,7 @@ msgstr "即使智能试跑开关已关闭，所有已保存的试跑归类记录
 msgid "Excluded"
 msgstr "已排除"
 
-msgid "Excluded from Auto-Pilot: "
+msgid "Excluded from Auto-Pilot:"
 msgstr "已从智能试跑中排除："
 
 msgid "Export"
@@ -2108,10 +2106,10 @@ msgstr "多线 TCP 延迟 · 抖动 · 成功率 · 综合分"
 msgid "Need custom Multi-WAN pools, PCC/Overflow algorithms, China ISP CIDR updates, or raw IP-Sets?"
 msgstr "需要精细调整多策略池、PCC/溢流算法、国内运营商 CIDR 库或底层 IP 集？"
 
-msgid "No active routed WAN services found yet. Add your broadband lines in Services & Port Binding first. "
+msgid "No active routed WAN services found yet. Add your broadband lines in Services & Port Binding first."
 msgstr "尚未检测到已启用的拨号/路由型宽带线路，请先在「宽带与端口绑定」中添加宽带业务。"
 
-msgid "No broadband lines configured yet. "
+msgid "No broadband lines configured yet."
 msgstr "尚未配置宽带线路。"
 
 msgid "No custom routing rules yet. Your chosen Scenario & Auto-Pilot handle all traffic automatically — add a rule only when you want to pin a specific app, website, or device to one broadband line."
@@ -2198,19 +2196,19 @@ msgstr "全部转为固定规则"
 msgid "Promote failed"
 msgstr "固化为固定规则失败"
 
-msgid "Promoted "
-msgstr "已成功将 "
+msgid "Promoted"
+msgstr "已成功将"
 
-msgid "Promoted rule: "
+msgid "Promoted rule:"
 msgstr "已固化为显式规则："
 
-msgid "Promoted to permanent rule: "
+msgid "Promoted to permanent rule:"
 msgstr "已转为固定分流规则："
 
 msgid "Quick Add Traffic Rule"
 msgstr "快速添加分流规则"
 
-msgid "Ready: "
+msgid "Ready:"
 msgstr "就绪："
 
 msgid "Real-time multi-line throughput, smart session persistence, P2P aggregation, 8-stage kernel pipeline inspector, 1D-TCN forecasting, and 0% CPU FE hardware offload."
@@ -2240,7 +2238,7 @@ msgstr "保存试跑参数"
 msgid "Scene Mode"
 msgstr "场景模式"
 
-msgid "Scene activated: "
+msgid "Scene activated:"
 msgstr "已启用分流场景："
 
 msgid "Search 378 apps (e.g. WeChat, Bilibili, Steam, Honor of Kings)..."
