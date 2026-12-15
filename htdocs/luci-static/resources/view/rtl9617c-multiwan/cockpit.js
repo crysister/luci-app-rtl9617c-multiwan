@@ -28,7 +28,7 @@ return view.extend({
 	openPinModal: function(item, st, onDone) {
 		var cfg = (st && st.config) || {};
 		var svcs = (cfg.services || []).filter(function(s) {
-			return s.enabled && (s.mode === 'pppoe' || s.mode === 'dhcp' || s.mode === 'static') && s.defaultroute !== false;
+			return s.enabled && mw.isRouteMode(s.mode) && s.defaultroute !== false;
 		});
 		var pools = (cfg.pools || []).filter(function(p) { return p.enabled; });
 		var tgtOpts = [];
@@ -296,7 +296,7 @@ return view.extend({
 		var tcn = learnData.tcn || (tel && tel.tcn) || null;
 
 		var routeSvcs = (st.services || []).filter(function(s) {
-			return s.enabled && (s.mode === 'pppoe' || s.mode === 'dhcp' || s.mode === 'static');
+			return s.enabled && mw.isRouteMode(s.mode);
 		});
 		var wanList = routeSvcs.map(function(s, idx) {
 			var tw = tWans[s.id] || {};
@@ -732,10 +732,13 @@ return view.extend({
 			var latVal = (tw.latency_ms != null) ? tw.latency_ms : s.latency_ms;
 			var lossVal = (tw.loss_pct != null) ? tw.loss_pct : (s.loss_pct || 0);
 			var latText = (latVal != null) ? (latVal + ' ms / ' + lossVal + '%') : '-';
-			var isRoute = (s.mode === 'pppoe' || s.mode === 'dhcp' || s.mode === 'static');
+			var isRoute = mw.isRouteMode(s.mode);
 			var effUp = s.uplink_dev || (g.uplink_dev || 'pon0');
 			var isEthUp = presentPorts.indexOf(effUp) >= 0;
 			var vidLabel = s.vid ? ('VID ' + s.vid + (s.pcp ? ('.p' + s.pcp) : '')) : _('Untagged');
+			var modeBadgeText = (s.mode === 'existing')
+				? (_('Bound') + ': ' + (s.bind_iface || s.iface) + (s.bind_proto ? (' · ' + s.bind_proto) : ''))
+				: s.mode;
 			svcRows.push(E('tr', {}, [
 				E('td', {}, [
 					E('strong', {}, s.name || s.id),
@@ -744,7 +747,7 @@ return view.extend({
 				E('td', {}, [
 					mw.badge(s.type.toUpperCase(), s.type === 'iptv' ? 'info' : 'accent'),
 					' ',
-					mw.badge(s.mode, '')
+					mw.badge(modeBadgeText, s.mode === 'existing' ? 'info' : '')
 				]),
 				E('td', { 'class': 'mw-mono' }, [
 					mw.badge(effUp, isEthUp ? 'info' : ''),
@@ -1161,12 +1164,16 @@ return view.extend({
 				]);
 			});
 
+			var unboundExisting = (st.existing_wans || []).filter(function(ew) { return !ew.bound_service_id; });
 			var wanCardsWrap = wanCardEls.length
 				? E('div', { 'class': 'mw-wan-cards' }, wanCardEls)
 				: E('div', { 'class': 'mw-card' }, E('div', { 'class': 'mw-empty' }, [
-					_('No broadband lines configured yet.'),
+					unboundExisting.length
+						? (_('Detected existing OpenWrt WAN interface(s):') + ' ' + unboundExisting.map(function(ew) { return ew.iface; }).join(', ') + ' — ' + _('bind them with one click (zero-drop) in WAN Services & Port Binding first.'))
+						: _('No broadband lines configured yet.'),
 					' ',
-					E('a', { 'href': L.url('admin/onu/multiwan/services'), 'style': 'font-weight:700;color:var(--mw-accent)' }, _('Add Broadband Lines →'))
+					E('a', { 'href': L.url('admin/onu/multiwan/services'), 'style': 'font-weight:700;color:var(--mw-accent)' },
+						unboundExisting.length ? _('Bind Existing Broadband →') : _('Add Broadband Lines →'))
 				]));
 
 			return {

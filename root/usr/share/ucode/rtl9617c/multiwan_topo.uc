@@ -55,7 +55,9 @@ export const NFT_INCLUDE_PATH      = '/var/run/rtl9617c-multiwan/ruleset.nft';
 export const LEGACY_NFT_PATH       = '/etc/nftables.d/80-rtl9617c-multiwan.nft';
 
 export const VALID_SVC_TYPES       = ['internet', 'iptv', 'voip', 'other'];
-export const VALID_SVC_MODES       = ['bridge', 'pppoe', 'dhcp', 'static', 'iptv_v2'];
+export const VALID_SVC_MODES       = ['bridge', 'pppoe', 'dhcp', 'static', 'existing', 'iptv_v2'];
+export const EXISTING_WAN_PROTOS   = ['pppoe', 'dhcp', 'static', 'pppoa', 'pptp', 'l2tp', 'wwan', 'qmi', 'mbim', 'ncm', 'modemmanager', '3g', 'wireguard'];
+export const IMPORTABLE_WAN_PROTOS = ['pppoe', 'dhcp', 'static'];
 export const VALID_CLIENTID_MODES  = ['auto', 'clone_mac', 'hardware', 'custom', 'none'];
 export const VALID_POOL_POLICIES   = ['src_dst_sticky', 'src_sticky', 'pcc_src_dst', 'per_conn', 'overflow', 'failover', 'lowest_latency', 'balanced'];
 export const VALID_OVERFLOW_DIRS   = ['any', 'rx', 'tx'];
@@ -499,6 +501,7 @@ export function inspect_unmanaged_network(u) {
 	let res = {
 		bridged_ports: {},
 		vlan_by_key: {},
+		existing_vlans: {},
 		managed_bridges: {}
 	};
 	if (!u)
@@ -530,12 +533,174 @@ export function inspect_unmanaged_network(u) {
 			let vid = valid_vid(s.vid);
 			if (parent != '' && vid != null) {
 				let canon = sprintf('%s.%d', parent, vid);
+				res.existing_vlans[dname] = { parent: parent, vid: vid };
 				if (dname != canon)
 					res.vlan_by_key[sprintf('%s:%d', parent, vid)] = dname;
 			}
 		}
 	});
 	return res;
+}
+
+/**
+ * Discover existing unmanaged OpenWrt WAN interfaces in /etc/config/network so users can
+ * echo, zero-drop bind (mode='existing'), or import them without re-entering dial settings.
+ * Never returns plaintext PPPoE passwords.
+ */
+export function discover_existing_wans(u, netifd, cfg) {
+	let list = [];
+	let by_iface = {};
+	if (!u)
+		return { list: list, by_iface: by_iface };
+
+	let nf = netifd || {};
+	let bound_by_iface = {};
+	let replaced_by_iface = {};
+	for (let s in ((cfg && cfg.services) || [])) {
+		if (s.mode == 'existing' && s.bind_iface && s.bind_iface != '')
+			bound_by_iface[s.bind_iface] = s.id;
+		if (s.mode != 'existing' && s.replace_iface && s.replace_iface != '')
+			replaced_by_iface[s.replace_iface] = s.id;
+	}
+
+	let wan_zone_nets = {};
+	if (u.load('firewall')) {
+		u.foreach('firewall', 'zone', function(z) {
+			if (z.name == 'wan') {
+				for (let n in as_list(z.network))
+					wan_zone_nets[trim('' + n)] = true;
+			}
+		});
+	}
+
+	let dev_info = {};
+	let raw_ifaces = [];
+	let v6_by_parent = {};
+	let v6_by_dev = {};
+	if (u.load('network')) {
+		u.foreach('network', 'device', function(d) {
+			let dname = trim('' + (d.name || ''));
+			if (dname == '')
+				return;
+			dev_info[dname] = {
+				type: trim('' + (d.type || '')),
+				ifname: trim('' + (d.ifname || '')),
+				vid: valid_vid(d.vid),
+				macaddr: trim('' + (d.macaddr || ''))
+			};
+		});
+		u.foreach('network', 'interface', function(s) {
+			let sec = s['.name'] || '';
+			if (sec == '')
+				return;
+			let proto = lc(trim('' + (s.proto || '')));
+			let dev = trim('' + (s.device || s.ifname || ''));
+			if (proto == 'dhcpv6' || proto == '6in4' || proto == '6rd' || proto == '6to4' || proto == 'dslite') {
+				if (substr(dev, 0, 1) == '@')
+					v6_by_parent[substr(dev, 1)] = sec;
+				else if (dev != '')
+					v6_by_dev[dev] = sec;
+				return;
+			}
+			push(raw_ifaces, {
+				iface: sec,
+				proto: proto,
+				device: dev,
+				disabled: is_truthy(s.disabled ?? '0'),
+				managed: (s[MANAGED_TAG] == '1' || substr(sec, 0, length(MANAGED_PREFIX)) == MANAGED_PREFIX),
+				ip4table: trim('' + (s.ip4table ?? '')),
+				username: trim('' + (s.username ?? '')),
+				ipaddr: trim('' + (s.ipaddr ?? '')),
+				netmask: trim('' + (s.netmask ?? '')),
+				gateway: trim('' + (s.gateway ?? '')),
+				mtu: trim('' + (s.mtu ?? '')),
+				macaddr: trim('' + (s.macaddr ?? ''))
+			});
+		});
+	}
+
+	for (let r in raw_ifaces) {
+		let ifn = r.iface;
+		if (r.managed)
+			continue;
+		if (ifn == 'loopback' || ifn == 'lan' || r.device == 'lo' || r.device == 'br-lan')
+			continue;
+		if (substr(ifn, 0, 4) == 'iptv' || r.ip4table == ('' + IPTV_V2_RESERVED_TBL))
+			continue;
+		if (substr(r.device, 0, 1) == '@')
+			continue;
+		if (index(EXISTING_WAN_PROTOS, r.proto) < 0)
+			continue;
+
+		let bound_sid = bound_by_iface[ifn] || replaced_by_iface[ifn] || '';
+		let bound_mode = exists(bound_by_iface, ifn) ? 'bind' : (exists(replaced_by_iface, ifn) ? 'import' : '');
+		if (r.disabled && bound_sid == '')
+			continue;
+
+		let phys_uplink = r.device;
+		let vid = null;
+		let dmeta = (r.device != '' && exists(dev_info, r.device)) ? dev_info[r.device] : null;
+		if (dmeta && dmeta.type == '8021q' && dmeta.ifname != '' && dmeta.vid != null) {
+			phys_uplink = dmeta.ifname;
+			vid = dmeta.vid;
+		} else {
+			let dm = match(r.device, /^([a-zA-Z0-9_-]+)\.([0-9]+)$/);
+			if (dm) {
+				let pv = valid_vid(dm[2]);
+				if (pv != null) {
+					phys_uplink = dm[1];
+					vid = pv;
+				}
+			}
+		}
+
+		let iface6 = '';
+		if (exists(nf, ifn + '_6'))
+			iface6 = ifn + '_6';
+		else if (exists(v6_by_parent, ifn))
+			iface6 = v6_by_parent[ifn];
+		else if (r.device != '' && exists(v6_by_dev, r.device))
+			iface6 = v6_by_dev[r.device];
+
+		let nif = nf[ifn] || null;
+		let nif6 = (iface6 != '' && exists(nf, iface6)) ? nf[iface6] : null;
+		let l3_dev = (nif && nif.l3_device != '') ? nif.l3_device
+			: ((r.proto == 'pppoe') ? ('pppoe-' + ifn) : ((nif && nif.device != '') ? nif.device : r.device));
+		let v6_a = (nif && nif.ipv6 != '') ? nif.ipv6 : '';
+		let v6_b = (nif6 && nif6.ipv6 != '') ? nif6.ipv6 : '';
+		let v6_addr = (v6_a != '' && substr(lc(v6_a), 0, 5) != 'fe80:') ? v6_a : (v6_b != '' ? v6_b : v6_a);
+		let mac = r.macaddr != '' ? r.macaddr : ((dmeta && dmeta.macaddr != '') ? dmeta.macaddr : '');
+
+		let item = {
+			iface: ifn,
+			iface6: iface6,
+			proto: r.proto,
+			device: r.device,
+			l3_device: l3_dev,
+			phys_uplink: phys_uplink,
+			vid: vid,
+			disabled: r.disabled,
+			up: nif ? !!nif.up : false,
+			ipv4: nif ? (nif.ipv4 || '') : '',
+			ip4_addr: nif ? (nif.ip4_addr || '') : '',
+			ipv6: v6_addr,
+			gateway4: nif ? (nif.gateway4 || '') : '',
+			gateway6: (nif && nif.gateway6 != '') ? nif.gateway6 : ((nif6 && nif6.gateway6 != '') ? nif6.gateway6 : ''),
+			dns_servers: nif ? (nif.dns_servers || []) : [],
+			uptime: nif ? (nif.uptime || 0) : 0,
+			in_wan_zone: exists(wan_zone_nets, ifn),
+			username: r.username,
+			mtu: r.mtu,
+			macaddr: mac,
+			importable: index(IMPORTABLE_WAN_PROTOS, r.proto) >= 0,
+			bound_service_id: bound_sid,
+			bound_mode: bound_mode
+		};
+		push(list, item);
+		by_iface[ifn] = item;
+	}
+
+	return { list: list, by_iface: by_iface };
 }
 
 export function load_config(u) {
@@ -634,6 +799,8 @@ export function load_config(u) {
 			name: trim('' + (s.name || s['.name'])),
 			type: stype,
 			mode: s.mode || 'pppoe',
+			bind_iface: trim('' + (s.bind_iface ?? '')),
+			replace_iface: trim('' + (s.replace_iface ?? '')),
 			uplink_dev: trim('' + (s.uplink_dev ?? '')),
 			vid: trim('' + (s.vid ?? '')),
 			pcp: trim('' + (s.pcp ?? '')),
@@ -737,7 +904,7 @@ export function load_config(u) {
 }
 
 export function is_route_mode(mode) {
-	return mode == 'pppoe' || mode == 'dhcp' || mode == 'static';
+	return mode == 'pppoe' || mode == 'dhcp' || mode == 'static' || mode == 'existing';
 }
 
 /**
@@ -751,7 +918,8 @@ export function compile_topology(raw_cfg, raw_env) {
 	let qos_v2 = env.qos_v2 || { installed: false, enabled: false, dpi_enabled: false };
 	let macvlan_hw_offload = !!env.macvlan_hw_offload;
 	let has_kmod_macvlan = (env.has_kmod_macvlan !== false);
-	let unmanaged_net = env.unmanaged_network || { bridged_ports: {}, vlan_by_key: {}, managed_bridges: {} };
+	let unmanaged_net = env.unmanaged_network || { bridged_ports: {}, vlan_by_key: {}, existing_vlans: {}, managed_bridges: {} };
+	let existing_wans = (type(env.existing_wans) == 'object') ? env.existing_wans : null;
 	let netdevs = (type(env.netdevs) == 'object') ? env.netdevs : null;
 	let lan_bridge = env.lan_bridge || 'br-lan';
 
@@ -766,6 +934,9 @@ export function compile_topology(raw_cfg, raw_env) {
 	let svc_by_id = {};
 	let used_tables = {};
 	let used_marks = {};
+	let used_bind_ifaces = {};
+	let replace_ifaces = [];
+	let seen_replace_ifaces = {};
 
 	/* 1. Validate services and reserve explicit table_id / mark_id. */
 	for (let raw_s in (raw_cfg.services || [])) {
@@ -788,16 +959,69 @@ export function compile_topology(raw_cfg, raw_env) {
 			push(errors, { code: 'BAD_SERVICE_MODE', service: sid, message: sprintf('Service %s has invalid mode: %s', sid, '' + raw_s.mode) });
 			continue;
 		}
+		let bind_iface = '';
+		let replace_iface = '';
+		let ew_info = null;
+		if (smode == 'existing') {
+			bind_iface = valid_iface_name(raw_s.bind_iface ?? '') || '';
+			if (bind_iface == '' || bind_iface == 'lan' || bind_iface == 'loopback' ||
+			    substr(bind_iface, 0, length(MANAGED_PREFIX)) == MANAGED_PREFIX) {
+				push(errors, {
+					code: 'BAD_BIND_IFACE',
+					service: sid,
+					message: sprintf('Existing-interface service %s requires a valid unmanaged OpenWrt WAN interface name (e.g. wan)', sid)
+				});
+				continue;
+			}
+			if (is_truthy(raw_s.enabled ?? '1')) {
+				if (exists(used_bind_ifaces, bind_iface)) {
+					push(errors, {
+						code: 'DUP_BIND_IFACE',
+						service: sid,
+						iface: bind_iface,
+						message: sprintf('OpenWrt interface %s is already bound by service %s', bind_iface, used_bind_ifaces[bind_iface])
+					});
+					continue;
+				}
+				used_bind_ifaces[bind_iface] = sid;
+				if (existing_wans != null) {
+					if (!exists(existing_wans, bind_iface)) {
+						push(errors, {
+							code: 'MISSING_BIND_IFACE',
+							service: sid,
+							iface: bind_iface,
+							message: sprintf('Bound OpenWrt interface %s was not found in /etc/config/network (or is disabled/unsupported)', bind_iface)
+						});
+						continue;
+					}
+					ew_info = existing_wans[bind_iface];
+				}
+			} else if (existing_wans != null && exists(existing_wans, bind_iface)) {
+				ew_info = existing_wans[bind_iface];
+			}
+		} else if (trim('' + (raw_s.replace_iface ?? '')) != '') {
+			replace_iface = valid_iface_name(raw_s.replace_iface) || '';
+			if (replace_iface == '' || replace_iface == 'lan' || replace_iface == 'loopback' ||
+			    substr(replace_iface, 0, length(MANAGED_PREFIX)) == MANAGED_PREFIX) {
+				push(errors, {
+					code: 'BAD_REPLACE_IFACE',
+					service: sid,
+					message: sprintf('Service %s has invalid replace_iface: %s', sid, '' + raw_s.replace_iface)
+				});
+				continue;
+			}
+		}
+
 		let svc_uplink_raw = trim('' + (raw_s.uplink_dev ?? ''));
-		let svc_uplink = uplink_dev;
-		if (svc_uplink_raw != '') {
+		let svc_uplink = (smode == 'existing' && ew_info && ew_info.phys_uplink != '') ? ew_info.phys_uplink : uplink_dev;
+		if (smode != 'existing' && svc_uplink_raw != '') {
 			svc_uplink = valid_iface_name(svc_uplink_raw);
 			if (!svc_uplink) {
 				push(errors, { code: 'BAD_UPLINK_DEV', service: sid, message: sprintf('Service %s has invalid uplink_dev: %s', sid, svc_uplink_raw) });
 				continue;
 			}
 		}
-		if (netdevs != null && is_truthy(raw_s.enabled ?? '1') && smode != 'iptv_v2' && !exists(netdevs, svc_uplink)) {
+		if (netdevs != null && is_truthy(raw_s.enabled ?? '1') && smode != 'iptv_v2' && smode != 'existing' && !exists(netdevs, svc_uplink)) {
 			push(errors, {
 				code: 'UPLINK_DEV_MISSING',
 				service: sid,
@@ -807,8 +1031,8 @@ export function compile_topology(raw_cfg, raw_env) {
 			continue;
 		}
 		let vid_raw = trim('' + (raw_s.vid ?? ''));
-		let vid = null;
-		if (vid_raw != '') {
+		let vid = (smode == 'existing' && ew_info) ? ew_info.vid : null;
+		if (smode != 'existing' && vid_raw != '') {
 			vid = valid_vid(vid_raw);
 			if (vid == null) {
 				push(errors, { code: 'BAD_VID', service: sid, message: sprintf('Service %s has invalid VLAN ID: %s', sid, vid_raw) });
@@ -959,6 +1183,8 @@ export function compile_topology(raw_cfg, raw_env) {
 			name: trim('' + (raw_s.name || sid)),
 			type: stype,
 			mode: smode,
+			bind_iface: bind_iface,
+			replace_iface: replace_iface,
 			uplink_dev: svc_uplink,
 			uplink_dev_raw: svc_uplink_raw,
 			vid: vid,
@@ -1042,7 +1268,11 @@ export function compile_topology(raw_cfg, raw_env) {
 			wan_uplink_port_owners[s.uplink_dev] = wan_uplink_port_owners[s.uplink_dev] || [];
 			push(wan_uplink_port_owners[s.uplink_dev], s.id);
 		}
-		if (iptv_active) {
+		if (s.mode != 'existing' && s.replace_iface != '' && !exists(seen_replace_ifaces, s.replace_iface)) {
+			seen_replace_ifaces[s.replace_iface] = true;
+			push(replace_ifaces, s.replace_iface);
+		}
+		if (iptv_active && s.mode != 'existing') {
 			if (s.uplink_dev == uplink_dev && s.vid != null) {
 				if (iptv_v2.upstream_vid != null && s.vid == iptv_v2.upstream_vid) {
 					push(errors, {
@@ -1198,9 +1428,67 @@ export function compile_topology(raw_cfg, raw_env) {
 	/* 4. Group enabled services by (uplink_dev, VID) and compile pitfall-free netifd devices/interfaces. */
 	let groups = {};
 	let group_order = [];
+	let existing_base_owners = {};
+	let devices = [];
+	let interfaces = [];
+	let isolated_ports = [];
+	let wan_iface_names = [];
+	let macvlan_services = [];
+	let service_meta = {};
+	let created_devs = {};
+	let used_br_names = {};
+	let used_ppp_names = {};
+	let used_mv_names = {};
+
 	for (let s in svcs) {
 		if (!s.enabled || s.mode == 'iptv_v2')
 			continue;
+		if (s.mode == 'existing') {
+			let ew = (existing_wans && exists(existing_wans, s.bind_iface)) ? existing_wans[s.bind_iface] : null;
+			let uses_pt = !!s.defaultroute;
+			let bdev = ew ? (ew.device || '') : (s.uplink_dev_raw || '');
+			let l3d = ew ? (ew.l3_device || ew.device || '') : '';
+			let bproto = ew ? (ew.proto || '') : '';
+			let phys_up = (ew && ew.phys_uplink != '') ? ew.phys_uplink : s.uplink_dev;
+			if (bdev != '') {
+				existing_base_owners[bdev] = existing_base_owners[bdev] || [];
+				push(existing_base_owners[bdev], s.id);
+			}
+			if (ew && !ew.in_wan_zone && uses_pt) {
+				push(warnings, {
+					code: 'EXISTING_WAN_NOT_IN_FW_ZONE',
+					service: s.id,
+					iface: s.bind_iface,
+					message: sprintf('Bound existing interface %s (%s) is not listed in firewall zone "wan"; verify NAT masquerading is configured for it', s.bind_iface, s.id)
+				});
+			}
+			service_meta[s.id] = {
+				id: s.id,
+				name: s.name,
+				type: s.type,
+				mode: s.mode,
+				is_existing: true,
+				bind_iface: s.bind_iface,
+				bind_proto: bproto,
+				phys_uplink: phys_up,
+				vid: ew ? ew.vid : s.vid,
+				iface: s.bind_iface,
+				iface6: ew ? (ew.iface6 || '') : '',
+				device: bdev,
+				l3_device: l3d,
+				uplink_dev: bdev || phys_up,
+				defaultroute: s.defaultroute,
+				peerdns: s.peerdns,
+				uses_policy_table: uses_pt,
+				clientid: '',
+				table_id: uses_pt ? s.table_id : null,
+				mark_id: uses_pt ? s.mark_id : null,
+				mark_hex: uses_pt ? mark_hex(s.mark_id) : '',
+				uses_macvlan: false,
+				accel_expected: 'hw_nat'
+			};
+			continue;
+		}
 		let vid_key = (s.vid != null) ? ('' + s.vid) : 'untagged';
 		let gk = sprintf('%s:%s', s.uplink_dev, vid_key);
 		if (!exists(groups, gk)) {
@@ -1223,17 +1511,6 @@ export function compile_topology(raw_cfg, raw_env) {
 		else if (is_route_mode(s.mode))
 			push(groups[gk].routes, s);
 	}
-
-	let devices = [];
-	let interfaces = [];
-	let isolated_ports = [];
-	let wan_iface_names = [];
-	let macvlan_services = [];
-	let service_meta = {};
-	let created_devs = {};
-	let used_br_names = {};
-	let used_ppp_names = {};
-	let used_mv_names = {};
 
 	function add_device(sec_id, opts) {
 		if (exists(created_devs, sec_id))
@@ -1352,9 +1629,13 @@ export function compile_topology(raw_cfg, raw_env) {
 		let dev_slug = replace(phys_up, /[^a-zA-Z0-9]/g, '_');
 		let base_dev = phys_up;
 
-		/* Create uplink 802.1Q VLAN device once per (uplink_dev, VID). */
+		/* Create uplink 802.1Q VLAN device once per (uplink_dev, VID), unless an already-active
+		 * bound existing interface owns the canonical VLAN device.
+		 */
+		let existing_on_base = false;
 		if (grp.vid != null) {
 			base_dev = sprintf('%s.%d', phys_up, grp.vid);
+			existing_on_base = exists(existing_base_owners, base_dev);
 			let vk = sprintf('%s:%d', phys_up, grp.vid);
 			if (unmanaged_net.vlan_by_key && exists(unmanaged_net.vlan_by_key, vk)) {
 				push(errors, {
@@ -1366,25 +1647,32 @@ export function compile_topology(raw_cfg, raw_env) {
 						unmanaged_net.vlan_by_key[vk], phys_up, grp.vid)
 				});
 			}
-			let pcp_opt = '';
-			for (let s in [...grp.routes, ...grp.bridges]) {
-				if (s.pcp != '') {
-					pcp_opt = s.pcp;
-					break;
+			let vlan_already_present = existing_on_base &&
+				((unmanaged_net.existing_vlans && exists(unmanaged_net.existing_vlans, base_dev)) ||
+				 (netdevs && exists(netdevs, base_dev)));
+			if (!vlan_already_present) {
+				let pcp_opt = '';
+				for (let s in [...grp.routes, ...grp.bridges]) {
+					if (s.pcp != '') {
+						pcp_opt = s.pcp;
+						break;
+					}
 				}
+				let vopts = {
+					type: '8021q',
+					ifname: phys_up,
+					vid: '' + grp.vid,
+					name: base_dev
+				};
+				if (pcp_opt != '')
+					vopts.egress_qos_mapping = [sprintf('0:%s', pcp_opt)];
+				let vsec = grp.is_default_uplink
+					? sprintf('%sv_%d', MANAGED_PREFIX, grp.vid)
+					: sprintf('%sv_%s_%d', MANAGED_PREFIX, dev_slug, grp.vid);
+				add_device(vsec, vopts);
 			}
-			let vopts = {
-				type: '8021q',
-				ifname: phys_up,
-				vid: '' + grp.vid,
-				name: base_dev
-			};
-			if (pcp_opt != '')
-				vopts.egress_qos_mapping = [sprintf('0:%s', pcp_opt)];
-			let vsec = grp.is_default_uplink
-				? sprintf('%sv_%d', MANAGED_PREFIX, grp.vid)
-				: sprintf('%sv_%s_%d', MANAGED_PREFIX, dev_slug, grp.vid);
-			add_device(vsec, vopts);
+		} else {
+			existing_on_base = exists(existing_base_owners, base_dev);
 		}
 
 		/* Collect all downstream ports bound to bridge services in this (uplink_dev, VID) group. */
@@ -1421,11 +1709,24 @@ export function compile_topology(raw_cfg, raw_env) {
 		let n_br = length(grp.bridges);
 		let n_rt = length(grp.routes);
 		let shared_br_name = null;
+		let need_macvlan = (n_rt >= 2) || (n_rt >= 1 && existing_on_base);
+
+		if (existing_on_base && n_br > 0) {
+			push(errors, {
+				code: 'EXISTING_WAN_BRIDGE_CONFLICT',
+				uplink_dev: phys_up,
+				vid: grp.vid,
+				device: base_dev,
+				owners: existing_base_owners[base_dev],
+				message: sprintf('Bound existing interface service (%s) directly uses %s and cannot share an L2 bridge; use "Import as Managed Line" instead to enable same-VLAN bridge pass-through',
+					join(', ', existing_base_owners[base_dev]), base_dev)
+			});
+		}
 
 		/* Pre-flight: detect unmanaged bridge enslaving base_dev, which causes kernel -EBUSY (DEVICE_CLAIM_FAILED)
-		 * when stacking macvlan (n_rt >= 2) or enslaving base_dev into our own shared bridge (n_br > 0).
+		 * when stacking macvlan (need_macvlan) or enslaving base_dev into our own shared bridge (n_br > 0).
 		 */
-		if (n_rt >= 2 || n_br > 0) {
+		if (need_macvlan || n_br > 0) {
 			let br_owner = (unmanaged_net.bridged_ports && unmanaged_net.bridged_ports[base_dev]) || '';
 			if (br_owner == '' && netdevs && netdevs[base_dev] && netdevs[base_dev].master != '') {
 				let m = netdevs[base_dev].master;
@@ -1510,7 +1811,7 @@ export function compile_topology(raw_cfg, raw_env) {
 		}
 
 		/* Compile route services (pppoe / dhcp / static) in this (uplink_dev, VID) group. */
-		if (n_rt == 1) {
+		if (n_rt == 1 && !need_macvlan) {
 			let rs = grp.routes[0];
 			let l2_dev = shared_br_name || base_dev;
 			if (!shared_br_name && rs.macaddr != '') {
@@ -1559,7 +1860,7 @@ export function compile_topology(raw_cfg, raw_env) {
 				uses_macvlan: false,
 				accel_expected: 'hw_nat'
 			};
-		} else if (n_rt >= 2) {
+		} else if (need_macvlan) {
 			/* >=2 routed services sharing one (uplink_dev, VID): stack macvlan (mode=vepa) on top of
 			 * shared_br_name (if mixed with bridge) or base_dev (pon0.<vid> / lan4.<vid> / lan4).
 			 * Never place macvlan as a bridge port; mode=vepa avoids bridge-mode sibling hairpin blackhole.
@@ -1951,6 +2252,7 @@ export function compile_topology(raw_cfg, raw_env) {
 			devices: devices,
 			interfaces: interfaces,
 			wan_iface_names: wan_iface_names,
+			replace_ifaces: replace_ifaces,
 			isolated_ports: isolated_ports,
 			macvlan_services: macvlan_services,
 			port_steering_auto: port_steering_auto,

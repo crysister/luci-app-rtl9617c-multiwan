@@ -726,7 +726,7 @@ export function render_nft_ruleset(compiled, raw_cfg, health_map, opts) {
 		let m = compiled.service_meta[s.id];
 		if (!m)
 			continue;
-		let d = (s.mode == 'pppoe')
+		let d = (s.mode == 'pppoe' || (s.mode == 'existing' && m.bind_proto == 'pppoe'))
 			? (m.l3_device || sprintf('pppoe-%s', m.iface))
 			: (m.l3_device || m.device || '');
 		if (d != '' && !exists(wan_dev_seen, d)) {

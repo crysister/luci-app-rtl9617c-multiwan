@@ -714,10 +714,15 @@ export function read_netifd_interfaces() {
 			let v4 = (it['ipv4-address'] && length(it['ipv4-address']) > 0) ? it['ipv4-address'][0] : null;
 			let v6 = (it['ipv6-address'] && length(it['ipv6-address']) > 0) ? it['ipv6-address'][0] : null;
 			let gw4 = '';
+			let gw6 = '';
+			let has_v6_default = false;
 			for (let rt in (it.route || [])) {
-				if (rt.target == '0.0.0.0' && rt.mask == 0 && rt.nexthop) {
+				if (rt.target == '0.0.0.0' && rt.mask == 0 && rt.nexthop && gw4 == '')
 					gw4 = rt.nexthop;
-					break;
+				if (rt.target == '::' && rt.mask == 0) {
+					has_v6_default = true;
+					if (rt.nexthop && gw6 == '')
+						gw6 = rt.nexthop;
 				}
 			}
 			let errs = [];
@@ -757,8 +762,12 @@ export function read_netifd_interfaces() {
 				uptime: it.uptime || 0,
 				ipv4: v4 ? (v4.address + '/' + v4.mask) : '',
 				ip4_addr: v4 ? v4.address : '',
+				ip4_mask: v4 ? v4.mask : null,
+				ptp4: (v4 && v4.ptpaddress) ? v4.ptpaddress : '',
 				ipv6: v6 ? (v6.address + '/' + v6.mask) : '',
 				gateway4: gw4,
+				gateway6: gw6,
+				has_v6_default: has_v6_default,
 				dns_servers: dns_servers,
 				errors: errs
 			};

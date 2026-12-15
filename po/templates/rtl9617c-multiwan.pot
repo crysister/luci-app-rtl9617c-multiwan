@@ -2355,3 +2355,108 @@ msgstr ""
 
 msgid "window complete"
 msgstr ""
+
+msgid "Adopt into Multi-WAN"
+msgstr ""
+
+msgid "Already configured a broadband line in Network -> Interfaces? Use One-Click Bind to bring it into Multi-WAN with zero PPPoE/DHCP drop, without touching /etc/config/network."
+msgstr ""
+
+msgid "Bind Existing Broadband →"
+msgstr ""
+
+msgid "Bind Existing OpenWrt Interface (Zero-Drop)"
+msgstr ""
+
+msgid "Bound OpenWrt Interface"
+msgstr ""
+
+msgid "Bound existing interface"
+msgstr ""
+
+msgid "Bound →"
+msgstr ""
+
+msgid "Click Apply Now to activate routing policies."
+msgstr ""
+
+msgid "Click Apply Now to switch over."
+msgstr ""
+
+msgid "Configuration saved, but Orchestrator is still in Standby (disabled). Click Enable & Apply in Cockpit or Settings to activate."
+msgstr ""
+
+msgid "Confirm Import"
+msgstr ""
+
+msgid "Detected Existing OpenWrt Broadband Interfaces"
+msgstr ""
+
+msgid "Detected existing OpenWrt WAN interface(s):"
+msgstr ""
+
+msgid "Device / VLAN"
+msgstr ""
+
+msgid "Import Existing Broadband as Managed Line"
+msgstr ""
+
+msgid "Import as Managed"
+msgstr ""
+
+msgid "Imported →"
+msgstr ""
+
+msgid "Interface"
+msgstr ""
+
+msgid "Live IP / Gateway"
+msgstr ""
+
+msgid "Multi-WAN configuration applied (zero-disruption, existing WANs stayed online)."
+msgstr ""
+
+msgid "Native"
+msgstr ""
+
+msgid "No unmanaged OpenWrt WAN interface detected"
+msgstr ""
+
+msgid "Not in wan zone"
+msgstr ""
+
+msgid "One-Click Bind (Zero-Drop)"
+msgstr ""
+
+msgid "Operation failed"
+msgstr ""
+
+msgid "Protocol / State"
+msgstr ""
+
+msgid "This copies dial settings (VLAN, PPPoE/DHCP/Static credentials) from OpenWrt interface"
+msgstr ""
+
+msgid "Unbind"
+msgstr ""
+
+msgid "Zero-disruption binding: keeps your existing OpenWrt interface intact without dropping PPPoE/DHCP or altering /etc/config/network. Multi-WAN mirrors its live routes into an isolated policy table for failover, load balancing, Auto-Pilot, and port steering."
+msgstr ""
+
+msgid "as managed service"
+msgstr ""
+
+msgid "bind them with one click (zero-drop) in WAN Services & Port Binding first."
+msgstr ""
+
+msgid "detected"
+msgstr ""
+
+msgid "into Multi-WAN. When you click Apply Now, the original native interface will be temporarily disabled to avoid duplicate dial conflicts (automatically restored on Rollback). Use this only when you need same-VLAN L2 bridge pass-through; otherwise Zero-Drop Bind is recommended."
+msgstr ""
+
+msgid "replaces"
+msgstr ""
+
+msgid "zero-drop"
+msgstr ""

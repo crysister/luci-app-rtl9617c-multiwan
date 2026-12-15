@@ -26,6 +26,7 @@
 				"luci.rtl9617c-multiwan": [
 					"save_global",
 					"save_service",
+					"adopt_existing_wan",
 					"delete_service",
 					"save_port_binds",
 					"save_pool",

@@ -44,11 +44,11 @@ function run_json(args) {
 	}
 }
 
-function reload_network_stack(reload_net) {
+function reload_network_stack(reload_net, reload_fw) {
 	let cmds = [];
 	if (reload_net && access('/etc/init.d/network', 'x'))
 		push(cmds, '/etc/init.d/network reload');
-	if (access('/etc/init.d/firewall', 'x'))
+	if (reload_fw !== false && access('/etc/init.d/firewall', 'x'))
 		push(cmds, '/etc/init.d/firewall reload');
 	if (access('/etc/init.d/rtl9617c-multiwan', 'x'))
 		push(cmds, '/etc/init.d/rtl9617c-multiwan restart');
@@ -61,6 +61,15 @@ function reload_network_stack(reload_net) {
 	}
 }
 
+function build_lite_env(u, cfg, netifd) {
+	return {
+		present_ports: topo.present_lan_ports(),
+		iptv_v2: topo.inspect_iptv_v2(u),
+		qos_v2: topo.inspect_qos_v2(u),
+		existing_wans: topo.discover_existing_wans(u, netifd, cfg).by_iface
+	};
+}
+
 function build_status(u) {
 	let cfg = topo.load_config(u);
 	let fe_tel = hw.read_fe_telemetry();
@@ -68,12 +77,15 @@ function build_status(u) {
 	let qos_syn = hw.read_qos_synergy(u);
 	let iptv_info = topo.inspect_iptv_v2(u);
 	let mv_hw = hw.detect_macvlan_hw_offload(fe_tel, null);
+	let netifd = hw.read_netifd_interfaces();
+	let existing_wans = topo.discover_existing_wans(u, netifd, cfg);
 
 	let env = {
 		present_ports: topo.present_lan_ports(),
 		iptv_v2: iptv_info,
 		qos_v2: qos_syn,
 		unmanaged_network: topo.inspect_unmanaged_network(u),
+		existing_wans: existing_wans.by_iface,
 		netdevs: hw.read_existing_netdevs(),
 		has_kmod_macvlan: hw.has_kmod_macvlan(),
 		macvlan_hw_offload: mv_hw.supported
@@ -82,7 +94,6 @@ function build_status(u) {
 	mv_hw = hw.detect_macvlan_hw_offload(fe_tel, compiled);
 
 	let trackd = hw.read_trackd_state();
-	let netifd = hw.read_netifd_interfaces();
 	let has_snapshot = !!access(topo.SNAPSHOT_PATH, 'r');
 
 	let service_states = [];
@@ -111,6 +122,10 @@ function build_status(u) {
 			enabled: s.enabled,
 			type: s.type,
 			mode: s.mode,
+			is_existing: !!meta.is_existing,
+			bind_iface: s.bind_iface || '',
+			bind_proto: meta.bind_proto || '',
+			replace_iface: s.replace_iface || '',
 			uplink_dev: s.uplink_dev,
 			uplink_dev_raw: s.uplink_dev_raw,
 			vid: s.vid,
@@ -132,7 +147,9 @@ function build_status(u) {
 			pending: nif ? !!nif.pending : false,
 			errors: nif ? (nif.errors || []) : [],
 			ipv4: nif ? nif.ipv4 : '',
-			ipv6: (nif && nif.ipv6 != '') ? nif.ipv6 : (nif6 ? nif6.ipv6 : ''),
+			ipv6: (nif && nif.ipv6 != '' && substr(lc(nif.ipv6), 0, 5) != 'fe80:')
+				? nif.ipv6
+				: ((nif6 && nif6.ipv6 != '') ? nif6.ipv6 : (nif ? nif.ipv6 : '')),
 			gateway4: nif ? nif.gateway4 : '',
 			dns_servers: nif ? (nif.dns_servers || []) : [],
 			split_dns: s.split_dns || '',
@@ -185,6 +202,7 @@ function build_status(u) {
 			events: trackd.events || []
 		},
 		services: service_states,
+		existing_wans: existing_wans.list,
 		has_snapshot: has_snapshot,
 		has_conntrack: !!access('/usr/sbin/conntrack', 'x'),
 		has_kmod_macvlan: env.has_kmod_macvlan
@@ -257,12 +275,8 @@ function build_telemetry_fallback(u) {
 			history: []
 		};
 	}
-	let compiled = topo.compile_topology(cfg, {
-		present_ports: topo.present_lan_ports(),
-		iptv_v2: topo.inspect_iptv_v2(u),
-		qos_v2: topo.inspect_qos_v2(u)
-	});
 	let netifd = hw.read_netifd_interfaces();
+	let compiled = topo.compile_topology(cfg, build_lite_env(u, cfg, netifd));
 	let trk = hw.read_trackd_state();
 	let nft_tel = hw.read_nft_telemetry({ include_entries: false });
 	let wans = {};
@@ -489,13 +503,9 @@ return {
 			call: function(req) {
 				let u = cursor();
 				let cfg = topo.load_config(u);
-				let compiled = topo.compile_topology(cfg, {
-					present_ports: topo.present_lan_ports(),
-					iptv_v2: topo.inspect_iptv_v2(u),
-					qos_v2: topo.inspect_qos_v2(u)
-				});
-				let trk = hw.read_trackd_state();
 				let netifd = hw.read_netifd_interfaces();
+				let compiled = topo.compile_topology(cfg, build_lite_env(u, cfg, netifd));
+				let trk = hw.read_trackd_state();
 				let nt = hw.read_nft_telemetry({ include_entries: true, limit: 2048 });
 				let fam = (req.args.family == 'ipv6') ? 'ipv6' : 'ipv4';
 				let raw_dst = trim('' + (req.args.dst_ip ?? ''));
@@ -586,7 +596,7 @@ return {
 				u.load('rtl9617c_multiwan');
 				u.set('rtl9617c_multiwan', sid, 'service');
 				let fields = [
-					'enabled', 'name', 'type', 'mode', 'uplink_dev', 'vid', 'pcp', 'macaddr',
+					'enabled', 'name', 'type', 'mode', 'bind_iface', 'replace_iface', 'uplink_dev', 'vid', 'pcp', 'macaddr',
 					'username', 'ipaddr', 'netmask', 'gateway', 'split_dns', 'mtu', 'ipv6',
 					'defaultroute', 'peerdns',
 					'dhcp_clientid_mode', 'dhcp_clientid', 'dhcp_vendorid', 'dhcp_opt60_hex',
@@ -618,7 +628,149 @@ return {
 						u.delete('rtl9617c_multiwan', sid, 'probe_targets');
 				}
 				u.commit('rtl9617c_multiwan');
+				invalidate_ro_caches();
 				return { ok: true, id: sid };
+			}
+		},
+
+		adopt_existing_wan: {
+			args: {
+				iface: '',
+				mode: 'bind',
+				service_id: '',
+				name: '',
+				weight: 1,
+				priority: 10,
+				down_mbps: 0,
+				up_mbps: 0
+			},
+			call: function(req) {
+				let raw_if = topo.valid_iface_name(req.args.iface ?? '');
+				if (!raw_if)
+					return { ok: false, error: 'Invalid OpenWrt interface name' };
+				let adopt_mode = (req.args.mode == 'import') ? 'import' : 'bind';
+
+				let u = cursor();
+				let cfg = topo.load_config(u);
+				let netifd = hw.read_netifd_interfaces();
+				let ew_all = topo.discover_existing_wans(u, netifd, cfg);
+				let ew = ew_all.by_iface[raw_if];
+				if (!ew)
+					return { ok: false, error: sprintf('OpenWrt interface "%s" not found or not eligible', raw_if) };
+				if (ew.bound_service_id != '')
+					return { ok: false, error: sprintf('Interface "%s" is already adopted by service "%s"', raw_if, ew.bound_service_id) };
+				if (adopt_mode == 'import' && !ew.importable)
+					return { ok: false, error: sprintf('Interface "%s" (proto=%s) only supports Zero-Drop Bind mode', raw_if, ew.proto) };
+
+				/* Pick a clean valid service ID (prefer interface name itself, e.g. wan). */
+				let used = {};
+				for (let es in (cfg.services || []))
+					used[es.id] = true;
+				let cand = topo.valid_id(req.args.service_id) || topo.valid_id(lc(replace(raw_if, /[^a-zA-Z0-9_]/g, '_'))) || 'wan_ext';
+				let sid = cand;
+				if (exists(used, sid)) {
+					for (let i = 2; i < 100; i++) {
+						let alt = substr(cand, 0, 17) + '_' + i;
+						if (topo.valid_id(alt) && !exists(used, alt)) {
+							sid = alt;
+							break;
+						}
+					}
+				}
+				if (exists(used, sid))
+					return { ok: false, error: 'Unable to allocate unique service ID' };
+
+				let disp_name = trim('' + (req.args.name ?? ''));
+				if (disp_name == '')
+					disp_name = sprintf('%s (%s)', raw_if, uc(ew.proto));
+				let w = topo.clamp_int(req.args.weight, 1, 100, 1);
+				let prio = topo.clamp_int(req.args.priority, 1, 1000, 10);
+				let dm = topo.clamp_int(req.args.down_mbps, 0, 100000, 0);
+				let um = topo.clamp_int(req.args.up_mbps, 0, 100000, 0);
+
+				/* Read raw UCI network.<iface> BEFORE writing rtl9617c_multiwan (for Mode-B import). */
+				let raw_net = null;
+				if (adopt_mode == 'import') {
+					u.load('network');
+					raw_net = u.get_all('network', raw_if) || {};
+				}
+
+				u.load('rtl9617c_multiwan');
+				u.set('rtl9617c_multiwan', sid, 'service');
+				u.set('rtl9617c_multiwan', sid, 'enabled', '1');
+				u.set('rtl9617c_multiwan', sid, 'name', disp_name);
+				u.set('rtl9617c_multiwan', sid, 'type', 'internet');
+				u.set('rtl9617c_multiwan', sid, 'defaultroute', '1');
+				u.set('rtl9617c_multiwan', sid, 'peerdns', '1');
+				u.set('rtl9617c_multiwan', sid, 'weight', '' + w);
+				u.set('rtl9617c_multiwan', sid, 'priority', '' + prio);
+				u.set('rtl9617c_multiwan', sid, 'down_mbps', '' + dm);
+				u.set('rtl9617c_multiwan', sid, 'up_mbps', '' + um);
+				u.set('rtl9617c_multiwan', sid, 'probe_enabled', '1');
+				u.set('rtl9617c_multiwan', sid, 'probe_method', 'ping');
+				u.set('rtl9617c_multiwan', sid, 'probe_targets', ['223.5.5.5', '119.29.29.29']);
+
+				if (adopt_mode == 'bind') {
+					u.set('rtl9617c_multiwan', sid, 'mode', 'existing');
+					u.set('rtl9617c_multiwan', sid, 'bind_iface', raw_if);
+				} else {
+					u.set('rtl9617c_multiwan', sid, 'mode', ew.proto);
+					u.set('rtl9617c_multiwan', sid, 'replace_iface', raw_if);
+					if (ew.phys_uplink && ew.phys_uplink != '' && ew.phys_uplink != cfg.global.uplink_dev)
+						set_opt(u, sid, 'uplink_dev', ew.phys_uplink);
+					if (ew.vid != null)
+						set_opt(u, sid, 'vid', '' + ew.vid);
+					if (ew.macaddr != '')
+						set_opt(u, sid, 'macaddr', ew.macaddr);
+					if (raw_net) {
+						if (ew.proto == 'pppoe') {
+							set_opt(u, sid, 'username', raw_net.username || '');
+							if (raw_net.password && raw_net.password != '')
+								set_opt(u, sid, 'password', raw_net.password);
+						} else if (ew.proto == 'static') {
+							set_opt(u, sid, 'ipaddr', raw_net.ipaddr || '');
+							set_opt(u, sid, 'netmask', raw_net.netmask || '255.255.255.0');
+							set_opt(u, sid, 'gateway', raw_net.gateway || '');
+							let dns_l = topo.as_list(raw_net.dns);
+							if (length(dns_l) > 0)
+								u.set('rtl9617c_multiwan', sid, 'dns', dns_l);
+						} else if (ew.proto == 'dhcp') {
+							set_opt(u, sid, 'dhcp_vendorid', raw_net.vendorid || '');
+							set_opt(u, sid, 'dhcp_hostname', raw_net.hostname || '');
+							set_opt(u, sid, 'dhcp_reqopts', raw_net.reqopts || '');
+							if (raw_net.clientid && raw_net.clientid != '') {
+								set_opt(u, sid, 'dhcp_clientid_mode', 'custom');
+								set_opt(u, sid, 'dhcp_clientid', raw_net.clientid);
+							}
+							if (topo.is_truthy(raw_net.broadcast ?? '0'))
+								set_opt(u, sid, 'dhcp_broadcast', '1');
+							set_opt(u, sid, 'dhcp_customroutes', raw_net.customroutes || '');
+						}
+						set_opt(u, sid, 'mtu', raw_net.mtu || '');
+						if (raw_net.ipv6 != null && raw_net.ipv6 != '')
+							set_opt(u, sid, 'ipv6', '' + raw_net.ipv6);
+						if (raw_net.peerdns != null && raw_net.peerdns != '')
+							set_opt(u, sid, 'peerdns', topo.is_truthy(raw_net.peerdns) ? '1' : '0');
+					}
+				}
+				u.commit('rtl9617c_multiwan');
+				invalidate_ro_caches();
+
+				/* If Multi-WAN is already enabled and this is a zero-drop bind, immediately mirror
+				 * its policy table & reload nftables without touching /etc/config/network!
+				 */
+				let applied = null;
+				if (adopt_mode == 'bind' && cfg.global.enabled)
+					applied = run_json([APPLY_BIN, 'reload_rules']);
+
+				return {
+					ok: true,
+					id: sid,
+					iface: raw_if,
+					mode: adopt_mode,
+					replace_iface: adopt_mode == 'import' ? raw_if : '',
+					applied: applied
+				};
 			}
 		},
 
@@ -632,6 +784,7 @@ return {
 				u.load('rtl9617c_multiwan');
 				u.delete('rtl9617c_multiwan', sid);
 				u.commit('rtl9617c_multiwan');
+				invalidate_ro_caches();
 				return { ok: true, id: sid };
 			}
 		},
@@ -807,22 +960,27 @@ return {
 		apply: {
 			args: { reload_network: true },
 			call: function(req) {
+				invalidate_ro_caches();
 				let res = run_json([APPLY_BIN, 'apply']);
-				if (res.ok)
-					reload_network_stack(req.args.reload_network !== false);
+				if (res.ok) {
+					let do_net = (req.args.reload_network !== false) && (res.network_changed !== false);
+					let do_fw = (res.firewall_changed !== false);
+					reload_network_stack(do_net, do_fw);
+				}
 				return res;
 			}
 		},
 
 		rollback: {
 			call: function() {
+				invalidate_ro_caches();
 				let u = cursor();
 				u.load('rtl9617c_multiwan');
 				u.set('rtl9617c_multiwan', 'global', 'enabled', '0');
 				u.commit('rtl9617c_multiwan');
 				let res = run_json([APPLY_BIN, 'rollback']);
 				if (res.ok)
-					reload_network_stack(true);
+					reload_network_stack(res.network_changed !== false, res.firewall_changed !== false);
 				return res;
 			}
 		},
@@ -982,11 +1140,8 @@ return {
 					return _learn_fb_cache.data;
 				}
 				/* Live read-only discovery fallback (streaming audit_log reader — zero 600KB split) */
-				let compiled = topo.compile_topology(cfg, {
-					present_ports: topo.present_lan_ports(),
-					iptv_v2: topo.inspect_iptv_v2(u),
-					qos_v2: topo.inspect_qos_v2(u)
-				});
+				let netifd = hw.read_netifd_interfaces();
+				let compiled = topo.compile_topology(cfg, build_lite_env(u, cfg, netifd));
 				let app_cat = catalog_mod.load_app_catalog();
 				let mem = learn.make_learn_memory();
 				let raw_flows = access(learn.DPI_FLOWS_PROC, 'r') ? readfile(learn.DPI_FLOWS_PROC) : null;
@@ -1125,11 +1280,8 @@ return {
 					return _ap_fb_cache.data;
 				}
 				let trk = hw.read_trackd_state();
-				let compiled = topo.compile_topology(cfg, {
-					present_ports: topo.present_lan_ports(),
-					iptv_v2: topo.inspect_iptv_v2(u),
-					qos_v2: topo.inspect_qos_v2(u)
-				});
+				let netifd = hw.read_netifd_interfaces();
+				let compiled = topo.compile_topology(cfg, build_lite_env(u, cfg, netifd));
 				/* Always return persisted scoreboard even when Auto-Pilot is OFF (exportable & inspectable). */
 				let seeded_ro = false;
 				if (!ap) {
@@ -1154,13 +1306,9 @@ return {
 				invalidate_ro_caches();
 				let u = cursor();
 				let cfg = topo.load_config(u);
-				let compiled = topo.compile_topology(cfg, {
-					present_ports: topo.present_lan_ports(),
-					iptv_v2: topo.inspect_iptv_v2(u),
-					qos_v2: topo.inspect_qos_v2(u)
-				});
 				let trk = hw.read_trackd_state();
 				let netifd = hw.read_netifd_interfaces();
+				let compiled = topo.compile_topology(cfg, build_lite_env(u, cfg, netifd));
 				let now = time();
 				let ap = autopilot.load_autopilot_state() || autopilot.make_autopilot_state(now, cfg.global.autopilot_trial_hours);
 				let app_cat = catalog_mod.load_app_catalog();
@@ -1393,11 +1541,8 @@ return {
 			call: function() {
 				let u = cursor();
 				let cfg = topo.load_config(u);
-				let compiled = topo.compile_topology(cfg, {
-					present_ports: topo.present_lan_ports(),
-					iptv_v2: topo.inspect_iptv_v2(u),
-					qos_v2: topo.inspect_qos_v2(u)
-				});
+				let netifd = hw.read_netifd_interfaces();
+				let compiled = topo.compile_topology(cfg, build_lite_env(u, cfg, netifd));
 				return hw.read_pro_kernel_inspect(compiled);
 			}
 		}

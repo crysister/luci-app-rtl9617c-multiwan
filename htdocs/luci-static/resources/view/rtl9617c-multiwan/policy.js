@@ -814,8 +814,9 @@ return view.extend({
 		var ispDb = (st && st.isp_db) || [];
 		var presentPorts = (st && st.present_ports) || ['lan1', 'lan2', 'lan3', 'lan4'];
 		var wanUplinkPorts = (st && st.wan_uplink_ports) || [];
-		var routeSvcs = services.filter(function(s) { return s.mode === 'pppoe' || s.mode === 'dhcp' || s.mode === 'static'; });
+		var routeSvcs = services.filter(function(s) { return mw.isRouteMode(s.mode); });
 		var activeRouteSvcs = routeSvcs.filter(function(s) { return s.enabled && s.defaultroute !== false; });
+		var unboundExisting = ((st && st.existing_wans) || []).filter(function(ew) { return !ew.bound_service_id; });
 		var svcNameMap = {};
 		services.forEach(function(s) { svcNameMap[s.id] = s.name || s.id; });
 		var poolNameMap = {};
@@ -922,11 +923,14 @@ return view.extend({
 					drawerSlot.innerHTML = '';
 
 					if (!activeRouteSvcs.length) {
-						drawerSlot.appendChild(E('div', { 'class': 'mw-alert is-warn', 'style': 'margin:0' }, [
-							_('No active routed WAN services found yet. Add your broadband lines in Services & Port Binding first.'),
+						var emptyNodes = [
+							unboundExisting.length
+								? (_('Detected existing OpenWrt WAN interface(s):') + ' ' + unboundExisting.map(function(ew) { return ew.iface; }).join(', ') + ' — ' + _('bind them with one click (zero-drop) in WAN Services & Port Binding first.'))
+								: _('No active routed WAN services found yet. Add your broadband lines in Services & Port Binding first.'),
 							' ',
 							E('a', { 'href': L.url('admin/onu/multiwan/services'), 'style': 'font-weight:700;text-decoration:underline' }, _('Go to WAN Services →'))
-						]));
+						];
+						drawerSlot.appendChild(E('div', { 'class': 'mw-alert is-warn', 'style': 'margin:0' }, emptyNodes));
 						return;
 					}
 

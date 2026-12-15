@@ -261,12 +261,13 @@ while (true) {
 		continue;
 	}
 
+	let netifd = hw.read_netifd_interfaces();
 	let compiled = topo.compile_topology(cfg, {
 		present_ports: topo.present_lan_ports(),
 		iptv_v2: topo.inspect_iptv_v2(u),
-		qos_v2: topo.inspect_qos_v2(u)
+		qos_v2: topo.inspect_qos_v2(u),
+		existing_wans: topo.discover_existing_wans(u, netifd, cfg).by_iface
 	});
-	let netifd = hw.read_netifd_interfaces();
 	let svc_by_id = {};
 	for (let s in (compiled.services || []))
 		svc_by_id[s.id] = s;

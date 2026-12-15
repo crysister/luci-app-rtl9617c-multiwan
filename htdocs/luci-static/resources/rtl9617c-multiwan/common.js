@@ -65,6 +65,13 @@ var callSaveService = rpc.declare({
 	reject: true
 });
 
+var callAdoptExistingWan = rpc.declare({
+	object: 'luci.rtl9617c-multiwan',
+	method: 'adopt_existing_wan',
+	params: [ 'iface', 'mode', 'service_id', 'name', 'weight', 'priority', 'down_mbps', 'up_mbps' ],
+	reject: true
+});
+
 var callDeleteService = rpc.declare({
 	object: 'luci.rtl9617c-multiwan',
 	method: 'delete_service',
@@ -267,13 +274,17 @@ var callProInspect = rpc.declare({
 	method: 'pro_inspect'
 });
 
+function isRouteMode(mode) {
+	return mode === 'pppoe' || mode === 'dhcp' || mode === 'static' || mode === 'existing';
+}
+
 function ensureCss() {
 	if (document.getElementById('rtl9617c-multiwan-css'))
 		return;
 	var link = document.createElement('link');
 	link.id = 'rtl9617c-multiwan-css';
 	link.rel = 'stylesheet';
-	link.href = L.resource('rtl9617c-multiwan/common.css') + '?v=20261215v231';
+	link.href = L.resource('rtl9617c-multiwan/common.css') + '?v=20261215v240';
 	document.head.appendChild(link);
 }
 
@@ -959,7 +970,12 @@ function runApply(onDone) {
 	return callApply(true).then(function(res) {
 		ui.hideModal();
 		if (res && res.ok) {
-			ui.addNotification(null, E('p', _('Multi-WAN configuration applied successfully.')), 'info');
+			var msg = (res.enabled === false)
+				? _('Configuration saved, but Orchestrator is still in Standby (disabled). Click Enable & Apply in Cockpit or Settings to activate.')
+				: (res.network_changed === false
+					? _('Multi-WAN configuration applied (zero-disruption, existing WANs stayed online).')
+					: _('Multi-WAN configuration applied successfully.'));
+			ui.addNotification(null, E('p', msg), 'info');
 			if (onDone)
 				onDone();
 		} else {
@@ -983,6 +999,7 @@ return baseclass.extend({
 	callReorderRules: callReorderRules,
 	callSaveGlobal: callSaveGlobal,
 	callSaveService: callSaveService,
+	callAdoptExistingWan: callAdoptExistingWan,
 	callDeleteService: callDeleteService,
 	callSavePortBinds: callSavePortBinds,
 	callSavePool: callSavePool,
@@ -1014,6 +1031,7 @@ return baseclass.extend({
 	callExportConfig: callExportConfig,
 	callImportConfig: callImportConfig,
 	callProInspect: callProInspect,
+	isRouteMode: isRouteMode,
 	ensureCss: ensureCss,
 	getUiMode: getUiMode,
 	buildModeToggle: buildModeToggle,

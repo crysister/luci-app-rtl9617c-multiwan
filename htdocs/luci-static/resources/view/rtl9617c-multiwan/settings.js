@@ -32,7 +32,7 @@ return view.extend({
 		var fProxyCompat = E('input', { 'type': 'checkbox', 'checked': g.proxy_compat !== false ? 'checked' : null });
 		var fProxyMark = E('input', { 'type': 'text', 'value': g.proxy_outbound_mark || '', 'placeholder': '0x19a2 / 6666 (optional)' });
 		var routeSvcs = (cfg.services || []).filter(function(s) {
-			return s.enabled && (s.mode === 'pppoe' || s.mode === 'dhcp' || s.mode === 'static') && s.defaultroute !== false;
+			return s.enabled && mw.isRouteMode(s.mode) && s.defaultroute !== false;
 		});
 		var proxyTgtOpts = [ E('option', { 'value': '', 'selected': !g.proxy_outbound_target ? 'selected' : null }, _('Follow Main Table (Default)')) ];
 		routeSvcs.forEach(function(s) {

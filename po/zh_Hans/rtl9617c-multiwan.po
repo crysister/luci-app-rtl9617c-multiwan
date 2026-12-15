@@ -2363,3 +2363,108 @@ msgstr "个目标"
 
 msgid "window complete"
 msgstr "试跑期已达标"
+
+msgid "Adopt into Multi-WAN"
+msgstr "纳管操作"
+
+msgid "Already configured a broadband line in Network -> Interfaces? Use One-Click Bind to bring it into Multi-WAN with zero PPPoE/DHCP drop, without touching /etc/config/network."
+msgstr "已在「网络 → 接口」中配好宽带？点击「一键纳管绑定」即可零断网接入多宽带总控，完全不修改 /etc/config/network 原有配置。"
+
+msgid "Bind Existing Broadband →"
+msgstr "一键纳管已有宽带 →"
+
+msgid "Bind Existing OpenWrt Interface (Zero-Drop)"
+msgstr "绑定已有 OpenWrt 接口（零断网）"
+
+msgid "Bound OpenWrt Interface"
+msgstr "绑定的 OpenWrt 接口"
+
+msgid "Bound existing interface"
+msgstr "已零断网绑定已有接口"
+
+msgid "Bound →"
+msgstr "已纳管 →"
+
+msgid "Click Apply Now to activate routing policies."
+msgstr "点击「立即应用」即可激活路由与分流策略。"
+
+msgid "Click Apply Now to switch over."
+msgstr "点击「立即应用」即可切换为托管线路。"
+
+msgid "Configuration saved, but Orchestrator is still in Standby (disabled). Click Enable & Apply in Cockpit or Settings to activate."
+msgstr "配置已保存，但业务总控当前处于待机状态（未启用）。请前往「驾驶舱」或「系统设置」点击「启用并应用」激活。"
+
+msgid "Confirm Import"
+msgstr "确认导入"
+
+msgid "Detected Existing OpenWrt Broadband Interfaces"
+msgstr "已发现的系统现有宽带接口"
+
+msgid "Detected existing OpenWrt WAN interface(s):"
+msgstr "检测到系统现有宽带接口："
+
+msgid "Device / VLAN"
+msgstr "物理设备 / VLAN"
+
+msgid "Import Existing Broadband as Managed Line"
+msgstr "导入现有宽带为托管线路"
+
+msgid "Import as Managed"
+msgstr "导入为托管线路"
+
+msgid "Imported →"
+msgstr "已导入 →"
+
+msgid "Interface"
+msgstr "接口名"
+
+msgid "Live IP / Gateway"
+msgstr "当前 IP / 网关"
+
+msgid "Multi-WAN configuration applied (zero-disruption, existing WANs stayed online)."
+msgstr "多宽带配置已生效（零断网，原有宽带全程保持在线）。"
+
+msgid "Native"
+msgstr "沿用原接口"
+
+msgid "No unmanaged OpenWrt WAN interface detected"
+msgstr "未检测到未纳管的 OpenWrt 宽带接口"
+
+msgid "Not in wan zone"
+msgstr "未加入 wan 防火墙区域"
+
+msgid "One-Click Bind (Zero-Drop)"
+msgstr "一键纳管绑定（零断网）"
+
+msgid "Operation failed"
+msgstr "操作失败"
+
+msgid "Protocol / State"
+msgstr "协议 / 状态"
+
+msgid "This copies dial settings (VLAN, PPPoE/DHCP/Static credentials) from OpenWrt interface"
+msgstr "此操作将从 OpenWrt 接口"
+
+msgid "Unbind"
+msgstr "解绑"
+
+msgid "Zero-disruption binding: keeps your existing OpenWrt interface intact without dropping PPPoE/DHCP or altering /etc/config/network. Multi-WAN mirrors its live routes into an isolated policy table for failover, load balancing, Auto-Pilot, and port steering."
+msgstr "零断网纳管：完整保留原 OpenWrt 接口，不掉拨号、不改 /etc/config/network；多宽带总控自动将活跃路由镜像到独立策略路由表，支持主备切换、负载均衡、智能试跑与端口分流。"
+
+msgid "as managed service"
+msgstr "为托管线路"
+
+msgid "bind them with one click (zero-drop) in WAN Services & Port Binding first."
+msgstr "请先在「宽带与端口绑定」中一键零断网纳管。"
+
+msgid "detected"
+msgstr "个已发现"
+
+msgid "into Multi-WAN. When you click Apply Now, the original native interface will be temporarily disabled to avoid duplicate dial conflicts (automatically restored on Rollback). Use this only when you need same-VLAN L2 bridge pass-through; otherwise Zero-Drop Bind is recommended."
+msgstr "复制拨号参数（VLAN、PPPoE/DHCP/静态 IP 凭据）到多宽带总控。点击「立即应用」时会自动停用原重复接口以防冲突（回滚时自动恢复）。仅在需要同 VLAN 二层透传桥接时使用，日常场景推荐「一键纳管绑定（零断网）」。"
+
+msgid "replaces"
+msgstr "接管原接口"
+
+msgid "zero-drop"
+msgstr "零断网"

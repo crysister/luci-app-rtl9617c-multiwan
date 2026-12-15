@@ -13,15 +13,18 @@ return view.extend({
 		return mw.callStatus();
 	},
 
-	openServiceModal: function(existing, presentPorts, defaultUplink, onSaved) {
+	openServiceModal: function(existing, presentPorts, defaultUplink, existingWans, onSaved) {
 		var isEdit = !!existing;
 		var defUp = defaultUplink || 'pon0';
+		var ewList = existingWans || [];
 		var s = existing || {
 			id: '',
 			enabled: true,
 			name: '',
 			type: 'internet',
 			mode: 'pppoe',
+			bind_iface: '',
+			replace_iface: '',
 			uplink_dev: '',
 			vid: '',
 			pcp: '',
@@ -68,12 +71,27 @@ return view.extend({
 			E('option', { 'value': 'other', 'selected': s.type === 'other' ? 'selected' : null }, _('Other'))
 		]);
 		var fMode = E('select', {}, [
+			E('option', { 'value': 'existing', 'selected': s.mode === 'existing' ? 'selected' : null }, _('Bind Existing OpenWrt Interface (Zero-Drop)')),
 			E('option', { 'value': 'pppoe', 'selected': s.mode === 'pppoe' ? 'selected' : null }, _('PPPoE Dial (Router)')),
 			E('option', { 'value': 'dhcp', 'selected': s.mode === 'dhcp' ? 'selected' : null }, _('DHCP / IPoE (Router)')),
 			E('option', { 'value': 'static', 'selected': s.mode === 'static' ? 'selected' : null }, _('Static IP (Router)')),
 			E('option', { 'value': 'bridge', 'selected': s.mode === 'bridge' ? 'selected' : null }, _('L2 Bridge Pass-Through')),
 			E('option', { 'value': 'iptv_v2', 'selected': s.mode === 'iptv_v2' ? 'selected' : null }, _('Delegate to IPTV v2'))
 		]);
+
+		var curBind = s.bind_iface || '';
+		var bindOpts = [];
+		var knownBinds = {};
+		ewList.forEach(function(ew) {
+			knownBinds[ew.iface] = true;
+			var label = ew.iface + ' (' + ew.proto.toUpperCase() + (ew.device ? (' · ' + ew.device) : '') + (ew.up ? (' · ' + _('Online')) : '') + ')';
+			bindOpts.push(E('option', { 'value': ew.iface, 'selected': curBind === ew.iface ? 'selected' : null }, label));
+		});
+		if (curBind && !knownBinds[curBind])
+			bindOpts.push(E('option', { 'value': curBind, 'selected': 'selected' }, curBind));
+		if (!bindOpts.length)
+			bindOpts.push(E('option', { 'value': '', 'selected': 'selected' }, _('No unmanaged OpenWrt WAN interface detected')));
+		var fBindIface = E('select', {}, bindOpts);
 
 		var curUp = s.uplink_dev || '';
 		var upOpts = [
@@ -210,6 +228,11 @@ return view.extend({
 			])
 		]);
 
+		var existingBox = E('div', { 'class': 'mw-form-grid', 'style': 'margin-bottom:10px' }, [
+			E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Bound OpenWrt Interface')), fBindIface ])
+		]);
+		var existingHint = E('div', { 'class': 'mw-alert is-info', 'style': 'display:none;margin-bottom:10px' },
+			_('Zero-disruption binding: keeps your existing OpenWrt interface intact without dropping PPPoE/DHCP or altering /etc/config/network. Multi-WAN mirrors its live routes into an isolated policy table for failover, load balancing, Auto-Pilot, and port steering.'));
 		var bridgeBox = E('div', { 'class': 'mw-field', 'style': 'margin-bottom:10px' }, [
 			E('label', { 'class': 'mw-check' }, [ fIsolate, _('Isolate downstream LAN ports on shared bridge (recommended)') ])
 		]);
@@ -218,15 +241,27 @@ return view.extend({
 		var iptvDhcpHint = E('div', { 'class': 'mw-alert is-info', 'style': 'display:none;margin-bottom:10px' },
 			_('MAC-bound IPTV DHCP: enter the STB MAC in Custom MAC Address above. Option 61 automatically clones that MAC (bypassing OpenWrt DUID), and Default Route / Peer DNS stay off so Option 121/249 IPTV routes never hijack Internet traffic.'));
 
+		var fUplinkWrap = E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Uplink Physical Port')), fUplink ]);
+		var fVidWrap = E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Uplink VLAN ID')), fVid ]);
+		var fPcpWrap = E('div', { 'class': 'mw-field' }, [ E('label', {}, _('802.1p Priority (PCP)')), fPcp ]);
+		var fMacWrap = E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Custom MAC Address')), fMac ]);
+
 		function syncVis() {
 			var m = fMode.value;
 			var t = fType.value;
-			var isEth = fUplink.value !== '' && fUplink.value !== 'pon0' && m !== 'iptv_v2';
+			var isExisting = (m === 'existing');
+			var isEth = !isExisting && fUplink.value !== '' && fUplink.value !== 'pon0' && m !== 'iptv_v2';
+			fUplinkWrap.style.display = isExisting ? 'none' : '';
+			fVidWrap.style.display = isExisting ? 'none' : '';
+			fPcpWrap.style.display = isExisting ? 'none' : '';
+			fMacWrap.style.display = isExisting ? 'none' : '';
+			existingBox.style.display = isExisting ? '' : 'none';
+			existingHint.style.display = isExisting ? '' : 'none';
 			pppoeBox.style.display = (m === 'pppoe') ? '' : 'none';
 			staticBox.style.display = (m === 'static') ? '' : 'none';
 			dhcpBox.style.display = (m === 'dhcp') ? '' : 'none';
 			clientIdField.style.display = (fClientIdMode.value === 'custom') ? '' : 'none';
-			routeBox.style.display = (m === 'pppoe' || m === 'dhcp' || m === 'static') ? '' : 'none';
+			routeBox.style.display = mw.isRouteMode(m) ? '' : 'none';
 			bridgeBox.style.display = (m === 'bridge') ? '' : 'none';
 			ethHint.style.display = isEth ? '' : 'none';
 			iptvDhcpHint.style.display = (t === 'iptv' && m === 'dhcp') ? '' : 'none';
@@ -260,14 +295,16 @@ return view.extend({
 					E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Display Name')), fName ]),
 					E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Service Type')), fType ]),
 					E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Operating Mode')), fMode ]),
-					E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Uplink Physical Port')), fUplink ]),
-					E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Uplink VLAN ID')), fVid ]),
-					E('div', { 'class': 'mw-field' }, [ E('label', {}, _('802.1p Priority (PCP)')), fPcp ]),
-					E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Custom MAC Address')), fMac ]),
+					fUplinkWrap,
+					fVidWrap,
+					fPcpWrap,
+					fMacWrap,
 					E('div', { 'class': 'mw-field', 'style': 'display:flex;align-items:flex-end' }, [
 						E('label', { 'class': 'mw-check' }, [ fEnabled, _('Enabled') ])
 					])
 				]),
+				existingBox,
+				existingHint,
 				ethHint,
 				iptvDhcpHint,
 				pppoeBox,
@@ -287,10 +324,12 @@ return view.extend({
 								name: fName.value.trim() || fId.value.trim(),
 								type: fType.value,
 								mode: fMode.value,
-								uplink_dev: fUplink.value,
-								vid: fVid.value.trim(),
-								pcp: fPcp.value.trim(),
-								macaddr: fMac.value.trim(),
+								bind_iface: (fMode.value === 'existing') ? fBindIface.value : '',
+								replace_iface: (fMode.value !== 'existing' && s.replace_iface) ? s.replace_iface : '',
+								uplink_dev: (fMode.value === 'existing') ? '' : fUplink.value,
+								vid: (fMode.value === 'existing') ? '' : fVid.value.trim(),
+								pcp: (fMode.value === 'existing') ? '' : fPcp.value.trim(),
+								macaddr: (fMode.value === 'existing') ? '' : fMac.value.trim(),
 								username: fUser.value,
 								password: fPass.value,
 								ipaddr: fIp.value.trim(),
@@ -344,6 +383,8 @@ return view.extend({
 		var g = cfg.global || {};
 		var defaultUplink = g.uplink_dev || 'pon0';
 		var services = cfg.services || [];
+		var svcStates = (st && st.services) || [];
+		var existingWans = (st && st.existing_wans) || [];
 		var portBinds = cfg.port_binds || [];
 		var presentPorts = (st && st.present_ports) || ['lan1', 'lan2', 'lan3', 'lan4'];
 		var wanOwnersMap = (st && st.wan_uplink_port_owners) || {};
@@ -351,11 +392,13 @@ return view.extend({
 
 		var reload = function() { window.location.reload(); };
 
+		var stateMap = {};
+		svcStates.forEach(function(ss) { stateMap[ss.id] = ss; });
 		var bindMap = {};
 		portBinds.forEach(function(pb) { bindMap[pb.port || pb.id] = pb; });
 
 		var bridgeSvcs = services.filter(function(s) { return s.enabled && s.mode === 'bridge'; });
-		var routeSvcs = services.filter(function(s) { return s.enabled && (s.mode === 'pppoe' || s.mode === 'dhcp' || s.mode === 'static'); });
+		var routeSvcs = services.filter(function(s) { return s.enabled && mw.isRouteMode(s.mode); });
 
 		var alerts = [];
 		(val.errors || []).forEach(function(e) {
@@ -365,28 +408,145 @@ return view.extend({
 			alerts.push(E('div', { 'class': 'mw-alert is-warn' }, w.message));
 		});
 
+		/* Layer 0: Auto-discovered Existing OpenWrt WAN Interfaces */
+		function doAdopt(ew, adoptMode) {
+			mw.callAdoptExistingWan(ew.iface, adoptMode, '', '', 1, 10, 0, 0).then(function(r) {
+				if (!r || !r.ok) {
+					ui.addNotification(null, E('p', (r && r.error) || _('Operation failed')), 'error');
+					return;
+				}
+				ui.addNotification(null, E('p', adoptMode === 'bind'
+					? (_('Bound existing interface') + ' ' + ew.iface + ' (' + _('zero-drop') + '). ' + _('Click Apply Now to activate routing policies.'))
+					: (_('Imported') + ' ' + ew.iface + ' ' + _('as managed service') + ' ' + r.id + '. ' + _('Click Apply Now to switch over.'))), 'info');
+				reload();
+			}, function(err) {
+				ui.addNotification(null, E('p', String(err && err.message ? err.message : err)), 'error');
+			});
+		}
+
+		function confirmImport(ew) {
+			ui.showModal(_('Import Existing Broadband as Managed Line'), [
+				E('div', { 'class': 'rtlmw' }, [
+					E('p', { 'class': 'mw-subtitle', 'style': 'margin-bottom:10px' },
+						_('This copies dial settings (VLAN, PPPoE/DHCP/Static credentials) from OpenWrt interface') + ' "' + ew.iface + '" ' +
+						_('into Multi-WAN. When you click Apply Now, the original native interface will be temporarily disabled to avoid duplicate dial conflicts (automatically restored on Rollback). Use this only when you need same-VLAN L2 bridge pass-through; otherwise Zero-Drop Bind is recommended.')),
+					E('div', { 'class': 'right', 'style': 'display:flex;gap:8px;justify-content:flex-end;margin-top:12px' }, [
+						E('button', { 'class': 'btn cbi-button', 'click': ui.hideModal }, _('Cancel')),
+						E('button', {
+							'class': 'btn cbi-button cbi-button-action',
+							'click': function() { ui.hideModal(); doAdopt(ew, 'import'); }
+						}, _('Confirm Import'))
+					])
+				])
+			]);
+		}
+
+		var existingCard = null;
+		if (existingWans.length) {
+			var ewRows = existingWans.map(function(ew) {
+				var devSub = ew.l3_device && ew.l3_device !== ew.device ? (' → ' + ew.l3_device) : '';
+				var addrLines = [];
+				if (ew.ipv4) addrLines.push(E('div', {}, ew.ipv4 + (ew.gateway4 ? (' · gw ' + ew.gateway4) : '')));
+				if (ew.ipv6) addrLines.push(E('div', { 'style': 'color:var(--mw-muted);font-size:11px' }, ew.ipv6));
+				if (!addrLines.length) addrLines.push(E('div', { 'style': 'color:var(--mw-muted)' }, '-'));
+
+				var actionCell;
+				if (ew.bound_service_id) {
+					actionCell = mw.badge(
+						(ew.bound_mode === 'import' ? _('Imported →') : _('Bound →')) + ' ' + ew.bound_service_id,
+						'good'
+					);
+				} else {
+					var btns = [
+						E('button', {
+							'class': 'btn cbi-button cbi-button-positive',
+							'click': function() { doAdopt(ew, 'bind'); }
+						}, _('One-Click Bind (Zero-Drop)'))
+					];
+					if (ew.importable) {
+						btns.push(E('button', {
+							'class': 'btn cbi-button',
+							'click': function() { confirmImport(ew); }
+						}, _('Import as Managed')));
+					}
+					actionCell = E('div', { 'class': 'mw-actions' }, btns);
+				}
+
+				return E('tr', {}, [
+					E('td', {}, [
+						E('strong', { 'class': 'mw-mono' }, ew.iface),
+						ew.username ? E('div', { 'class': 'mw-mono', 'style': 'color:var(--mw-muted);font-size:11px' }, ew.username) : ''
+					]),
+					E('td', {}, [
+						mw.badge(ew.proto.toUpperCase(), 'accent'),
+						' ',
+						mw.badge(ew.up ? _('Online') : _('Offline'), ew.up ? 'good' : 'warn'),
+						ew.in_wan_zone ? '' : E('div', { 'style': 'margin-top:3px' }, mw.badge(_('Not in wan zone'), 'warn'))
+					]),
+					E('td', { 'class': 'mw-mono' }, [
+						E('div', {}, (ew.device || '-') + devSub),
+						ew.vid != null ? E('div', { 'style': 'color:var(--mw-muted);font-size:11px' }, (ew.phys_uplink || '') + ' · VID ' + ew.vid) : ''
+					]),
+					E('td', { 'class': 'mw-mono' }, addrLines),
+					E('td', {}, actionCell)
+				]);
+			});
+
+			existingCard = E('div', { 'class': 'mw-card' }, [
+				E('div', { 'class': 'mw-card-head' }, [
+					E('h3', { 'class': 'mw-card-title' }, _('Detected Existing OpenWrt Broadband Interfaces')),
+					mw.badge(existingWans.length + ' ' + _('detected'), 'info')
+				]),
+				E('p', { 'class': 'mw-subtitle', 'style': 'margin-bottom:10px' },
+					_('Already configured a broadband line in Network -> Interfaces? Use One-Click Bind to bring it into Multi-WAN with zero PPPoE/DHCP drop, without touching /etc/config/network.')),
+				E('div', { 'class': 'mw-table-wrap' }, [
+					E('table', { 'class': 'mw-table' }, [
+						E('thead', {}, E('tr', {}, [
+							E('th', {}, _('Interface')),
+							E('th', {}, _('Protocol / State')),
+							E('th', {}, _('Device / VLAN')),
+							E('th', {}, _('Live IP / Gateway')),
+							E('th', {}, _('Adopt into Multi-WAN'))
+						])),
+						E('tbody', {}, ewRows)
+					])
+				])
+			]);
+		}
+
 		/* Layer 1: WAN Services Table */
 		var splitDnsBySvc = (st && st.split_dns && st.split_dns.by_svc) || {};
 		var svcRows = services.map(function(s) {
-			var effUp = s.uplink_dev || defaultUplink;
+			var ss = stateMap[s.id] || {};
+			var isExisting = (s.mode === 'existing');
+			var effUp = (isExisting ? (ss.uplink_dev || '') : (s.uplink_dev || defaultUplink)) || defaultUplink;
+			var effVid = isExisting ? ss.vid : s.vid;
 			var isEthUp = presentPorts.indexOf(effUp) >= 0;
-			var vidLabel = s.vid ? ('VID ' + s.vid + (s.pcp ? ('.p' + s.pcp) : '')) : _('Untagged');
+			var vidLabel = effVid ? ('VID ' + effVid + (s.pcp ? ('.p' + s.pcp) : '')) : _('Untagged');
 			var sdInfo = splitDnsBySvc[s.id];
 			var sdLine = (sdInfo && sdInfo.ip) ? ('DNS: ' + sdInfo.ip + (sdInfo.source === 'split_dns' ? '' : ' (auto)')) : '';
+			var modeBadge = isExisting
+				? mw.badge(_('Bound') + ': ' + (s.bind_iface || ss.iface || '-') + (ss.bind_proto ? (' · ' + ss.bind_proto) : ''), 'info')
+				: mw.badge(s.mode, '');
 			return E('tr', {}, [
 				E('td', {}, [
 					E('strong', {}, s.name || s.id),
-					E('div', { 'class': 'mw-mono', 'style': 'color:var(--mw-muted)' }, s.id)
+					E('div', { 'class': 'mw-mono', 'style': 'color:var(--mw-muted)' },
+						s.id + (s.replace_iface ? (' · ' + _('replaces') + ' ' + s.replace_iface) : ''))
 				]),
-				E('td', {}, mw.badge(s.enabled ? _('Enabled') : _('Disabled'), s.enabled ? 'good' : '')),
-				E('td', {}, [ mw.badge(s.type.toUpperCase(), s.type === 'iptv' ? 'info' : 'accent'), ' ', mw.badge(s.mode, '') ]),
+				E('td', {}, [
+					mw.badge(s.enabled ? _('Enabled') : _('Disabled'), s.enabled ? 'good' : ''),
+					(isExisting && ss.up) ? E('div', { 'style': 'margin-top:3px' }, mw.badge(ss.ipv4 || _('Online'), 'good')) : ''
+				]),
+				E('td', {}, [ mw.badge(s.type.toUpperCase(), s.type === 'iptv' ? 'info' : 'accent'), ' ', modeBadge ]),
 				E('td', { 'class': 'mw-mono' }, [
 					mw.badge(effUp, isEthUp ? 'info' : ''),
 					' ',
-					vidLabel
+					vidLabel,
+					(isExisting && ss.l3_device) ? E('div', { 'style': 'color:var(--mw-muted);font-size:11px' }, ss.l3_device) : ''
 				]),
-				E('td', { 'class': 'mw-mono' }, s.macaddr || _('Auto')),
-				E('td', { 'class': 'mw-mono' }, (s.mode === 'pppoe' || s.mode === 'dhcp' || s.mode === 'static')
+				E('td', { 'class': 'mw-mono' }, s.macaddr || (isExisting ? _('Native') : _('Auto'))),
+				E('td', { 'class': 'mw-mono' }, mw.isRouteMode(s.mode)
 					? [
 						E('div', {}, s.defaultroute === false ? _('Intranet (Main Tbl)') : ('P' + s.priority + ' / W' + s.weight)),
 						sdLine ? E('div', { 'style': 'color:var(--mw-muted);font-size:11px' }, sdLine) : ''
@@ -395,14 +555,14 @@ return view.extend({
 				E('td', {}, E('div', { 'class': 'mw-actions' }, [
 					E('button', {
 						'class': 'btn cbi-button',
-						'click': function() { self.openServiceModal(s, presentPorts, defaultUplink, reload); }
+						'click': function() { self.openServiceModal(s, presentPorts, defaultUplink, existingWans, reload); }
 					}, _('Edit')),
 					E('button', {
 						'class': 'btn cbi-button cbi-button-negative',
 						'click': function() {
 							mw.callDeleteService(s.id).then(reload);
 						}
-					}, _('Delete'))
+					}, isExisting ? _('Unbind') : _('Delete'))
 				]))
 			]);
 		});
@@ -412,7 +572,7 @@ return view.extend({
 				E('h3', { 'class': 'mw-card-title' }, _('1. Uplink Services (Broadband / IPTV / VOIP)')),
 				E('button', {
 					'class': 'btn cbi-button cbi-button-positive',
-					'click': function() { self.openServiceModal(null, presentPorts, defaultUplink, reload); }
+					'click': function() { self.openServiceModal(null, presentPorts, defaultUplink, existingWans, reload); }
 				}, _('Add Service'))
 			]),
 			svcRows.length ? E('div', { 'class': 'mw-table-wrap' }, [
@@ -517,6 +677,7 @@ return view.extend({
 			E('div', { 'class': 'mw-port-grid' }, portCards)
 		]);
 
+		var mainCards = existingCard ? [existingCard, svcCard, bindCard] : [svcCard, bindCard];
 		return E('div', { 'class': 'rtlmw' }, [
 			E('div', { 'class': 'mw-header' }, [
 				E('div', {}, [
@@ -530,6 +691,6 @@ return view.extend({
 					E('button', { 'class': 'btn cbi-button cbi-button-action', 'click': function() { mw.runApply(reload); } }, _('Apply Now'))
 				])
 			])
-		].concat(alerts, [svcCard, bindCard]));
+		].concat(alerts, mainCards));
 	}
 });

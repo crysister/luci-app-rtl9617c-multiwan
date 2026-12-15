@@ -1390,5 +1390,145 @@ let ap_tel = hw.parse_nft_telemetry_json(ap_nft_mock, {});
 assert_eq('v23_nft_tel_ap_counter', ap_tel.autopilot_counters.wan2.packets, 420);
 assert_eq('v23_nft_tel_ap_set_cnt', ap_tel.autopilot_set_counts.wan2.v4, 2);
 
+/* ============================================================================
+ * 15. v2.4 Existing OpenWrt WAN Discovery, Zero-Drop Binding & Import Guardrails
+ * ============================================================================ */
+let mock_existing_wans = {
+	wan: {
+		iface: 'wan',
+		iface6: 'wan_6',
+		proto: 'pppoe',
+		device: 'pon0.3961',
+		l3_device: 'pppoe-wan',
+		phys_uplink: 'pon0',
+		vid: 3961,
+		disabled: false,
+		up: true,
+		ipv4: '10.70.55.187/32',
+		ip4_addr: '10.70.55.187',
+		ipv6: '2408:8206::1/64',
+		gateway4: '10.70.0.1',
+		gateway6: 'fe80::9a3f:60ff:feab:a831',
+		dns_servers: ['202.106.195.68'],
+		in_wan_zone: true,
+		importable: true
+	},
+	wan_eth: {
+		iface: 'wan_eth',
+		iface6: '',
+		proto: 'dhcp',
+		device: 'lan4',
+		l3_device: 'lan4',
+		phys_uplink: 'lan4',
+		vid: null,
+		disabled: false,
+		up: true,
+		ipv4: '192.168.100.2/24',
+		ip4_addr: '192.168.100.2',
+		gateway4: '192.168.100.1',
+		in_wan_zone: false,
+		importable: true
+	}
+};
+
+/* 15.1 Zero-drop bind of native network.wan emits ZERO UCI devices/interfaces and pins pppoe-wan in nft */
+let cfg_v24_bind = {
+	global: { enabled: true, uplink_dev: 'pon0', default_pool: 'p_main', proxy_compat: true },
+	services: [
+		{ id: 'wan', enabled: true, name: 'Unicom Main', type: 'internet', mode: 'existing', bind_iface: 'wan', weight: 2, priority: 10 },
+		{ id: 'wan_eth', enabled: true, name: 'Backup Eth', type: 'internet', mode: 'existing', bind_iface: 'wan_eth', weight: 1, priority: 20 }
+	],
+	port_binds: [],
+	pools: [
+		{ id: 'p_main', enabled: true, name: 'Main Pool', policy: 'src_dst_sticky', members: ['wan:10:2', 'wan_eth:20:1'] }
+	],
+	rules: [],
+	ipsets: []
+};
+let c_v24_bind = topo.compile_topology(cfg_v24_bind, {
+	present_ports: ['lan1', 'lan2', 'lan3', 'lan4'],
+	existing_wans: mock_existing_wans,
+	netdevs: { pon0: { mac: '1c:e5:04:06:55:e8', master: '' }, 'pon0.3961': { mac: '1c:e5:04:06:55:e8', master: '' }, lan4: { mac: '1c:e5:04:06:55:e9', master: '' } }
+});
+assert_true('v24_bind_compile_ok', c_v24_bind.ok);
+assert_eq('v24_bind_zero_uci_devices', length(c_v24_bind.plan.devices), 0);
+assert_eq('v24_bind_zero_uci_ifaces', length(c_v24_bind.plan.interfaces), 0);
+assert_eq('v24_bind_zero_wan_fw_adds', length(c_v24_bind.plan.wan_iface_names), 0);
+assert_true('v24_bind_meta_is_existing', c_v24_bind.service_meta.wan.is_existing === true && c_v24_bind.service_meta.wan.iface == 'wan' && c_v24_bind.service_meta.wan.iface6 == 'wan_6');
+assert_eq('v24_bind_meta_l3_dev', c_v24_bind.service_meta.wan.l3_device, 'pppoe-wan');
+assert_eq('v24_bind_meta_vid', c_v24_bind.service_meta.wan.vid, 3961);
+assert_true('v24_bind_protects_eth_port_from_br_lan', index(c_v24_bind.plan.lan_ports, 'lan4') < 0 && exists(c_v24_bind.plan.wan_uplink_port_owners, 'lan4'));
+assert_true('v24_bind_warns_missing_fw_zone', length(filter(c_v24_bind.warnings, w => w.code == 'EXISTING_WAN_NOT_IN_FW_ZONE' && w.iface == 'wan_eth')) == 1);
+
+let nft24 = nft.render_nft_ruleset(c_v24_bind, cfg_v24_bind, { wan: { status: 'online' }, wan_eth: { status: 'online' } }, { hot_reload: false });
+assert_true('v24_nft_inbound_pins_existing_pppoe_wan', index(nft24, 'iifname "pppoe-wan" ct state new ct mark set') >= 0);
+assert_true('v24_nft_inbound_pins_existing_lan4', index(nft24, 'iifname "lan4" ct state new ct mark set') >= 0);
+let ipr24 = nft.build_ip_rules(c_v24_bind);
+assert_eq('v24_ip_rules_two_existing_wans', length(ipr24), 2);
+let sc24 = autopilot.build_scene_preset_plan({ preset: 'smart_agg', weights: { wan: 2, wan_eth: 1 }, p2p_accel: true }, cfg_v24_bind);
+assert_true('v24_scene_preset_works_with_existing_wans', sc24.ok && length(sc24.pools) == 2);
+
+/* 15.2 Same-VLAN coexistence: existing wan on pon0.3961 + 2nd managed PPPoE on pon0.3961 auto-stacks macvlan without duplicating VLAN device */
+let cfg_v24_same_vlan = {
+	global: { enabled: true, uplink_dev: 'pon0' },
+	services: [
+		{ id: 'wan', enabled: true, name: 'Native WAN', type: 'internet', mode: 'existing', bind_iface: 'wan' },
+		{ id: 'wan2', enabled: true, name: 'Second Dial', type: 'internet', mode: 'pppoe', vid: '3961', username: 'u2', password: 'p2', macaddr: '02:11:22:33:44:55' }
+	],
+	port_binds: [], pools: [], rules: [], ipsets: []
+};
+let c_v24_sv = topo.compile_topology(cfg_v24_same_vlan, {
+	present_ports: ['lan1', 'lan2', 'lan3', 'lan4'],
+	existing_wans: mock_existing_wans,
+	netdevs: { pon0: { mac: '1c:e5:04:06:55:e8', master: '' }, 'pon0.3961': { mac: '1c:e5:04:06:55:e8', master: '' } },
+	has_kmod_macvlan: true,
+	macvlan_hw_offload: true
+});
+assert_true('v24_same_vlan_coexist_ok', c_v24_sv.ok);
+assert_true('v24_same_vlan_auto_macvlan', c_v24_sv.service_meta.wan2.uses_macvlan === true && c_v24_sv.service_meta.wan2.lower_dev == 'pon0.3961');
+assert_eq('v24_same_vlan_skips_dup_vlan_dev', length(filter(c_v24_sv.plan.devices, d => d.type == '8021q')), 0);
+assert_eq('v24_same_vlan_creates_macvlan_dev', length(filter(c_v24_sv.plan.devices, d => d.type == 'macvlan' && d.ifname == 'pon0.3961' && d.mode == 'vepa')), 1);
+
+/* 15.3 Same-VLAN L2 bridge conflict with bound existing WAN is blocked with actionable error */
+let cfg_v24_br_bad = {
+	global: { enabled: true, uplink_dev: 'pon0' },
+	services: [
+		{ id: 'wan', enabled: true, name: 'Native WAN', type: 'internet', mode: 'existing', bind_iface: 'wan' },
+		{ id: 'br1', enabled: true, name: 'Bridge 3961', type: 'internet', mode: 'bridge', vid: '3961' }
+	],
+	port_binds: [{ port: 'lan2', untagged: 'br1', tagged: [] }],
+	pools: [], rules: [], ipsets: []
+};
+let c_v24_br_bad = topo.compile_topology(cfg_v24_br_bad, {
+	present_ports: ['lan1', 'lan2', 'lan3', 'lan4'],
+	existing_wans: mock_existing_wans,
+	netdevs: { pon0: { mac: '1c:e5:04:06:55:e8', master: '' }, 'pon0.3961': { mac: '1c:e5:04:06:55:e8', master: '' } }
+});
+assert_true('v24_same_vlan_bridge_conflict_blocked', !c_v24_br_bad.ok && length(filter(c_v24_br_bad.errors, e => e.code == 'EXISTING_WAN_BRIDGE_CONFLICT')) == 1);
+
+/* 15.4 Validation guards: missing/duplicate bind_iface & Mode-B replace_iface plan */
+let c_v24_bad = topo.compile_topology({
+	global: { enabled: true, uplink_dev: 'pon0' },
+	services: [
+		{ id: 'w1', enabled: true, type: 'internet', mode: 'existing', bind_iface: 'wan' },
+		{ id: 'w2', enabled: true, type: 'internet', mode: 'existing', bind_iface: 'wan' },
+		{ id: 'w3', enabled: true, type: 'internet', mode: 'existing', bind_iface: 'nonexistent' }
+	],
+	port_binds: [], pools: [], rules: [], ipsets: []
+}, { present_ports: ['lan1', 'lan2'], existing_wans: mock_existing_wans });
+assert_true('v24_dup_bind_rejected', !c_v24_bad.ok && length(filter(c_v24_bad.errors, e => e.code == 'DUP_BIND_IFACE')) == 1);
+assert_true('v24_missing_bind_rejected', length(filter(c_v24_bad.errors, e => e.code == 'MISSING_BIND_IFACE')) == 1);
+
+let c_v24_imp = topo.compile_topology({
+	global: { enabled: true, uplink_dev: 'pon0' },
+	services: [
+		{ id: 'wan', enabled: true, type: 'internet', mode: 'pppoe', vid: '3961', username: 'u1', password: 'p1', replace_iface: 'wan' },
+		{ id: 'br1', enabled: true, type: 'internet', mode: 'bridge', vid: '3961' }
+	],
+	port_binds: [{ port: 'lan2', untagged: 'br1', tagged: [] }],
+	pools: [], rules: [], ipsets: []
+}, { present_ports: ['lan1', 'lan2', 'lan3', 'lan4'], existing_wans: mock_existing_wans });
+assert_true('v24_mode_b_import_replace_iface_ok', c_v24_imp.ok && length(c_v24_imp.plan.replace_ifaces) == 1 && c_v24_imp.plan.replace_ifaces[0] == 'wan');
+
 print(sprintf('test_multiwan.uc: %d passed, %d failed\n', passed, failed));
 exit(failed == 0 ? 0 : 1);
