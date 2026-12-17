@@ -843,9 +843,12 @@ return view.extend({
 		};
 
 		var rootSlot = E('div', { 'class': 'rtlmw' });
+		var proTab = 'rules';
+		var ruleQuery = '';
 
 		function renderAll(mode) {
 			curMode = mode;
+			rootSlot.className = 'rtlmw' + (mode === 'pro' ? ' is-pro' : '');
 			rootSlot.innerHTML = '';
 
 			var pendingBanner = hasPending ? E('div', { 'class': 'mw-pending-bar' }, [
@@ -928,7 +931,7 @@ return view.extend({
 								? (_('Detected existing OpenWrt WAN interface(s):') + ' ' + unboundExisting.map(function(ew) { return ew.iface; }).join(', ') + ' — ' + _('bind them with one click (zero-drop) in WAN Services & Port Binding first.'))
 								: _('No active routed WAN services found yet. Add your broadband lines in Services & Port Binding first.'),
 							' ',
-							E('a', { 'href': L.url('admin/onu/multiwan/services'), 'style': 'font-weight:700;text-decoration:underline' }, _('Go to WAN Services →'))
+							E('a', { 'href': L.url('admin/network/rtl9617c_multiwan/services'), 'style': 'font-weight:700;text-decoration:underline' }, _('Go to WAN Services →'))
 						];
 						drawerSlot.appendChild(E('div', { 'class': 'mw-alert is-warn', 'style': 'margin:0' }, emptyNodes));
 						return;
@@ -1073,6 +1076,37 @@ return view.extend({
 				}));
 				drawSceneDrawer();
 
+				/* Consumer Routing Hero Banner */
+				var sceneApSum = (apData && apData.summary) || {};
+				var sceneOrbSvg = self.sceneSvg(g.scene_preset || 'smart_agg');
+				sceneOrbSvg.setAttribute('width', '24');
+				sceneOrbSvg.setAttribute('height', '24');
+				var policyHero = E('div', { 'class': 'mw-hero ' + (g.enabled ? 'is-good' : 'is-warn') }, [
+					E('div', { 'class': 'mw-hero-left' }, [
+						E('div', { 'class': 'mw-hero-orb' }, sceneOrbSvg),
+						E('div', { 'style': 'min-width:0' }, [
+							E('div', { 'class': 'mw-hero-title' }, mw.scenePresetLabel(g.scene_preset)),
+							E('div', { 'class': 'mw-hero-sub' },
+								_('Your multi-broadband traffic follows this smart scenario automatically, with Auto-Pilot optimizing popular apps in the background.')),
+							E('div', { 'class': 'mw-hero-pills' }, [
+								mw.badge(g.enabled ? _('Active') : _('Standby'), g.enabled ? 'good' : 'warn'),
+								mw.badge(_('Active Broadband') + ': ' + activeRouteSvcs.length, activeRouteSvcs.length ? 'info' : ''),
+								mw.badge(g.autopilot_enabled ? _('Auto-Pilot On') : _('Auto-Pilot Off'), g.autopilot_enabled ? 'good' : '')
+							])
+						])
+					]),
+					E('div', { 'class': 'mw-hero-speeds' }, [
+						E('div', { 'class': 'mw-hero-speed' }, [
+							E('div', { 'class': 'mw-hero-speed-k' }, _('Auto-Optimized Apps')),
+							E('div', { 'class': 'mw-hero-speed-v is-down' }, String(sceneApSum.classified || 0))
+						]),
+						E('div', { 'class': 'mw-hero-speed' }, [
+							E('div', { 'class': 'mw-hero-speed-k' }, _('Custom Pin Rules')),
+							E('div', { 'class': 'mw-hero-speed-v is-up' }, String(rules.length))
+						])
+					])
+				]);
+
 				var sceneCard = E('div', { 'class': 'mw-card' }, [
 					E('div', { 'class': 'mw-card-head' }, [
 						E('h3', { 'class': 'mw-card-title' }, _('1. Choose Your Multi-WAN Scenario')),
@@ -1085,8 +1119,8 @@ return view.extend({
 				/* Auto-Pilot Card (Scene consumer edition) */
 				var apCard = mw.buildAutopilotCard(apData, st, { mode: 'scene', onRefresh: reload });
 
-				/* Simplified Traffic Rules Card */
-				var simpleRuleRows = rules.map(function(r) {
+				/* Clean Consumer App & Device Pin List */
+				var simpleRuleItems = rules.map(function(r) {
 					var parts = [];
 					if (r.match_isp) parts.push(mw.ispLabel(r.match_isp));
 					if (r.match_app_cat && r.match_app_cat.length) parts.push(_('Categories:') + ' ' + r.match_app_cat.join(', '));
@@ -1101,42 +1135,33 @@ return view.extend({
 					} else if (svcNameMap[tgtLabel]) {
 						tgtLabel = svcNameMap[tgtLabel];
 					}
-					return E('tr', {}, [
-						E('td', {}, E('strong', {}, r.name || r.id)),
-						E('td', {}, parts.join(' · ') || _('All Traffic')),
-						E('td', {}, mw.badge(tgtLabel, 'accent')),
-						E('td', {}, r.on_offline === 'reject' ? mw.badge(_('Strict No-Leak'), 'danger') : mw.badge(_('Auto Fallback'), 'good')),
-						E('td', {}, E('div', { 'class': 'mw-actions' }, [
+					return E('div', { 'class': 'mw-eng-row', 'style': 'padding:12px 14px;border-radius:var(--mw-radius)' }, [
+						E('div', { 'class': 'mw-eng-row-main' }, [
+							E('div', { 'style': 'display:flex;align-items:center;gap:8px;flex-wrap:wrap' }, [
+								E('strong', { 'style': 'font-size:13.5px' }, r.name || r.id),
+								mw.badge('→ ' + tgtLabel, 'accent'),
+								r.on_offline === 'reject' ? mw.badge(_('Strict No-Leak'), 'danger') : mw.badge(_('Auto Fallback'), 'good')
+							]),
+							E('div', { 'class': 'mw-eng-row-desc' }, parts.join(' · ') || _('All Traffic'))
+						]),
+						E('div', { 'class': 'mw-actions' }, [
 							E('button', { 'class': 'btn cbi-button', 'click': function() { withAppCatalog(function(cat) { self.openSimpleRuleModal(r, routeSvcs, pools, cat, reload); }); } }, _('Edit')),
 							E('button', { 'class': 'btn cbi-button cbi-button-negative', 'click': function() { mw.callDeleteRule(r.id).then(function() { reload(true); }); } }, _('Delete'))
-						]))
+						])
 					]);
 				});
 
 				var simpleRuleCard = E('div', { 'class': 'mw-card' }, [
 					E('div', { 'class': 'mw-card-head' }, [
 						E('h3', { 'class': 'mw-card-title' }, _('3. Custom App & Device Routing Rules')),
-						E('div', { 'class': 'mw-actions' }, [
-							E('button', { 'class': 'btn cbi-button', 'click': function() { mw.openExportModal('full', 'json'); } }, _('Export')),
-							E('button', { 'class': 'btn cbi-button', 'click': function() { mw.openImportModal(reload); } }, _('Import')),
-							E('button', {
-								'class': 'btn cbi-button cbi-button-positive',
-								'click': function() { withAppCatalog(function(cat) { self.openSimpleRuleModal(null, routeSvcs, pools, cat, reload); }); }
-							}, _('+ Add Routing Rule'))
-						])
+						E('button', {
+							'class': 'btn cbi-button cbi-button-positive',
+							'click': function() { withAppCatalog(function(cat) { self.openSimpleRuleModal(null, routeSvcs, pools, cat, reload); }); }
+						}, _('+ Add Routing Rule'))
 					]),
-					simpleRuleRows.length ? E('div', { 'class': 'mw-table-wrap' }, [
-						E('table', { 'class': 'mw-table' }, [
-							E('thead', {}, E('tr', {}, [
-								E('th', {}, _('Rule')),
-								E('th', {}, _('Matched Apps / Devices')),
-								E('th', {}, _('Target Broadband')),
-								E('th', {}, _('Failover Behavior')),
-								E('th', {}, _('Actions'))
-							])),
-							E('tbody', {}, simpleRuleRows)
-						])
-					]) : E('div', { 'class': 'mw-empty' }, _('No custom routing rules yet. Your chosen Scenario & Auto-Pilot handle all traffic automatically — add a rule only when you want to pin a specific app, website, or device to one broadband line.'))
+					simpleRuleItems.length
+						? E('div', { 'class': 'mw-eng-list' }, simpleRuleItems)
+						: E('div', { 'class': 'mw-empty' }, _('No custom routing rules yet. Your chosen Scenario & Auto-Pilot handle all traffic automatically — add a rule only when you want to pin a specific app, website, or device to one broadband line.'))
 				]);
 
 				var proHintCard = E('div', { 'class': 'mw-ap-banner', 'style': 'margin-bottom:0' }, [
@@ -1147,22 +1172,27 @@ return view.extend({
 						'click': function() {
 							mw.callSaveGlobal({ ui_mode: 'pro' }).then(function() { renderAll('pro'); }, function() { renderAll('pro'); });
 						}
-					}, _('Switch to Pro Mode (CCIE) →'))
+					}, _('Switch to Pro Mode →'))
 				]);
 
-				rootSlot.appendChild(E('div', { 'class': 'mw-header' }, [
-					E('div', {}, [
-						E('div', { 'class': 'mw-eyebrow' }, _('Consumer Scene Mode · Smart Multi-WAN')),
-						E('h2', {}, _('Multi-WAN Scenarios & Auto-Pilot Steering')),
-						E('p', { 'class': 'mw-subtitle' },
-							_('Pick a ready-made multi-broadband scenario in one click, let Auto-Pilot trial-run and steer apps to the fastest line, or pin favorite apps & devices effortlessly.'))
+				rootSlot.appendChild(E('div', { 'class': 'mw-header is-tiered' }, [
+					E('div', { 'class': 'mw-header-top' }, [
+						E('div', { 'class': 'mw-header-title' }, [
+							E('div', { 'class': 'mw-eyebrow' }, _('Consumer Scene Mode · Smart Multi-WAN')),
+							E('h2', {}, _('Multi-WAN Scenarios & Auto-Pilot Steering')),
+							E('p', { 'class': 'mw-subtitle' },
+								_('Pick a ready-made multi-broadband scenario in one click, let Auto-Pilot trial-run and steer apps to the fastest line, or pin favorite apps & devices effortlessly.'))
+						]),
+						E('div', { 'class': 'mw-header-pin' }, [ mw.buildModeToggle('scene', renderAll) ])
 					]),
-					E('div', { 'class': 'mw-actions' }, [
-						mw.buildModeToggle('scene', renderAll),
-						E('button', { 'class': 'btn cbi-button cbi-button-action', 'click': doApply }, _('Apply Now'))
+					E('div', { 'class': 'mw-header-bar' }, [
+						E('div', { 'class': 'mw-actions' }, [
+							E('button', { 'class': 'btn cbi-button cbi-button-action', 'click': doApply }, _('Apply Now'))
+						])
 					])
 				]));
 				if (pendingBanner) rootSlot.appendChild(pendingBanner);
+				rootSlot.appendChild(policyHero);
 				rootSlot.appendChild(sceneCard);
 				rootSlot.appendChild(apCard);
 				rootSlot.appendChild(simpleRuleCard);
@@ -1234,20 +1264,21 @@ return view.extend({
 				]) : E('div', { 'class': 'mw-empty' }, _('No pools configured yet. Add a Smart Session Persistence or P2P Aggregation pool.'))
 			]);
 
-			var fP2pEn = E('input', { 'type': 'checkbox', 'checked': g.p2p_accel_enabled ? 'checked' : null });
+			var p2pOn = !!g.p2p_accel_enabled;
 			var p2pPoolOpts = [ E('option', { 'value': '', 'selected': !g.p2p_accel_pool ? 'selected' : null }, _('Select P2P Aggregation Pool...')) ];
 			pools.forEach(function(p) {
 				p2pPoolOpts.push(E('option', { 'value': p.id, 'selected': g.p2p_accel_pool === p.id ? 'selected' : null }, (p.name || p.id) + ' (' + p.policy + ')'));
 			});
 			var selP2pPool = E('select', { 'style': 'max-width:280px' }, p2pPoolOpts);
+			var p2pSw = mw.buildToggleSwitch(p2pOn, function(on) { p2pOn = on; }, _('Enable P2P / Multi-Thread Acceleration (DPI BT Mark + P2P Endpoints)'));
 			var p2pCard = E('div', { 'class': 'mw-card' }, [
 				E('div', { 'class': 'mw-card-head' }, [
-					E('h3', { 'class': 'mw-card-title' }, _('2. P2P / Multi-Thread Aggregation Synergy')),
+					E('h3', { 'class': 'mw-card-title' }, _('Tier 2 · P2P / Multi-Thread Aggregation Synergy')),
 					E('button', {
 						'class': 'btn cbi-button cbi-button-positive',
 						'click': function() {
 							mw.callSaveGlobal({
-								p2p_accel_enabled: fP2pEn.checked ? '1' : '0',
+								p2p_accel_enabled: p2pOn ? '1' : '0',
 								p2p_accel_pool: selP2pPool.value
 							}).then(function() {
 								ui.addNotification(null, E('p', _('P2P acceleration settings saved. Click Apply Now to activate.')), 'info');
@@ -1256,11 +1287,13 @@ return view.extend({
 						}
 					}, _('Save P2P Synergy'))
 				]),
-				E('p', { 'class': 'mw-subtitle', 'style': 'margin-bottom:12px' },
-					_('Keep daily web/banking/gaming traffic rock-solid on a Smart Session Persistence pool while automatically bypassing persistence for DPI-identified BT/P2P swarms into a Per-Connection Aggregation pool.')),
-				E('div', { 'class': 'mw-actions', 'style': 'gap:14px' }, [
-					E('label', { 'class': 'mw-check' }, [ fP2pEn, _('Enable P2P / Multi-Thread Acceleration (DPI BT Mark + P2P Endpoints)') ]),
-					selP2pPool
+				E('div', { 'class': 'mw-eng-row' }, [
+					E('div', { 'class': 'mw-eng-row-main' }, [
+						E('div', { 'class': 'mw-eng-row-title' }, _('Enable P2P / Multi-Thread Acceleration (DPI BT Mark + P2P Endpoints)')),
+						E('div', { 'class': 'mw-eng-row-desc' },
+							_('Keep daily web/banking/gaming traffic rock-solid on a Smart Session Persistence pool while automatically bypassing persistence for DPI-identified BT/P2P swarms into a Per-Connection Aggregation pool.'))
+					]),
+					E('div', { 'class': 'mw-actions' }, [ selP2pPool, p2pSw ])
 				])
 			]);
 
@@ -1275,60 +1308,72 @@ return view.extend({
 				mw.callReorderRules(ids).then(function() { reload(true); });
 			}
 
-			var ruleRows = rules.map(function(r, idx) {
-				var matchParts = [];
-				if (r.in_port) matchParts.push('in=' + r.in_port);
-				if (r.src_ip) matchParts.push('src=' + r.src_ip);
-				if (r.src_mac) matchParts.push('mac=' + r.src_mac);
-				if (r.proto && r.proto !== 'any') matchParts.push(r.proto + (r.dst_port ? (':' + r.dst_port) : ''));
-				if (r.dst_ip) matchParts.push('dst=' + r.dst_ip);
-				if (r.dst_ipset) matchParts.push('set=@' + r.dst_ipset);
-				if (r.match_isp) matchParts.push('ISP:' + r.match_isp.toUpperCase());
-				if (r.match_app_cat && r.match_app_cat.length) matchParts.push(_('Cats:') + r.match_app_cat.join(','));
-				if (r.match_apps && r.match_apps.length) matchParts.push(_('Apps:') + r.match_apps.length);
-				if (r.match_domains && r.match_domains.length) matchParts.push(_('Dom:') + r.match_domains.length);
-				if (r.match_p2p) matchParts.push('P2P/BT');
-				var hasDomOrApp = (r.match_app_cat && r.match_app_cat.length) || (r.match_apps && r.match_apps.length) || (r.match_domains && r.match_domains.length);
-				var splitActive = hasDomOrApp && r.split_dns !== false && r.target && r.target.indexOf('pool:') !== 0;
-				return E('tr', {}, [
-					E('td', {}, E('div', { 'class': 'mw-order-btns' }, [
-						E('button', {
-							'class': 'btn cbi-button',
-							'disabled': idx === 0 ? 'disabled' : null,
-							'title': _('Move Up'),
-							'click': function() { moveRule(idx, -1); }
-						}, '▲'),
-						E('button', {
-							'class': 'btn cbi-button',
-							'disabled': idx === rules.length - 1 ? 'disabled' : null,
-							'title': _('Move Down'),
-							'click': function() { moveRule(idx, 1); }
-						}, '▼')
-					])),
-					E('td', {}, [ E('strong', {}, r.name || r.id), E('div', { 'class': 'mw-mono', 'style': 'color:var(--mw-muted)' }, r.id) ]),
-					E('td', {}, mw.badge(r.enabled ? _('Enabled') : _('Disabled'), r.enabled ? 'good' : '')),
-					E('td', { 'class': 'mw-mono' }, [
-						E('div', {}, matchParts.join(' · ') || _('All Traffic')),
-						splitActive ? E('div', { 'style': 'margin-top:3px' }, mw.badge(_('Per-WAN Split DNS'), 'info')) : ''
-					]),
-					E('td', {}, mw.badge(r.target || '-', 'accent')),
-					E('td', {}, r.on_offline === 'reject' ? mw.badge(_('Strict Reject'), 'danger') : mw.badge(_('Fallback'), '')),
-					E('td', {}, E('div', { 'class': 'mw-actions' }, [
-						E('button', { 'class': 'btn cbi-button', 'click': function() { withAppCatalog(function(cat) { self.openRuleModal(r, routeSvcs, pools, ipsets, presentPorts, wanUplinkPorts, cat, ispDb, function() { reload(true); }); }); } }, _('Edit')),
-						E('button', { 'class': 'btn cbi-button cbi-button-negative', 'click': function() { mw.callDeleteRule(r.id).then(function() { reload(true); }); } }, _('Delete'))
-					]))
-				]);
-			});
-
-			var ruleCard = E('div', { 'class': 'mw-card' }, [
-				E('div', { 'class': 'mw-card-head' }, [
-					E('h3', { 'class': 'mw-card-title' }, _('3. Explicit Policy Steering Rules (Highest Priority)')),
-					E('button', {
-						'class': 'btn cbi-button cbi-button-positive',
-						'click': function() { withAppCatalog(function(cat) { self.openRuleModal(null, routeSvcs, pools, ipsets, presentPorts, wanUplinkPorts, cat, ispDb, function() { reload(true); }); }); }
-					}, _('Add Rule'))
-				]),
-				ruleRows.length ? E('div', { 'class': 'mw-table-wrap' }, [
+			var ruleTableSlot = E('div');
+			function renderRuleTable() {
+				ruleTableSlot.innerHTML = '';
+				var q = (ruleQuery || '').trim().toLowerCase();
+				var filtered = [];
+				rules.forEach(function(r, idx) {
+					var matchParts = [];
+					if (r.in_port) matchParts.push('in=' + r.in_port);
+					if (r.src_ip) matchParts.push('src=' + r.src_ip);
+					if (r.src_mac) matchParts.push('mac=' + r.src_mac);
+					if (r.proto && r.proto !== 'any') matchParts.push(r.proto + (r.dst_port ? (':' + r.dst_port) : ''));
+					if (r.dst_ip) matchParts.push('dst=' + r.dst_ip);
+					if (r.dst_ipset) matchParts.push('set=@' + r.dst_ipset);
+					if (r.match_isp) matchParts.push('ISP:' + r.match_isp.toUpperCase());
+					if (r.match_app_cat && r.match_app_cat.length) matchParts.push(_('Cats:') + r.match_app_cat.join(','));
+					if (r.match_apps && r.match_apps.length) matchParts.push(_('Apps:') + r.match_apps.length);
+					if (r.match_domains && r.match_domains.length) matchParts.push(_('Dom:') + r.match_domains.length);
+					if (r.match_p2p) matchParts.push('P2P/BT');
+					if (q) {
+						var hay = [ r.name, r.id, r.target, matchParts.join(' '), (r.match_domains || []).join(' ') ].join(' ').toLowerCase();
+						if (hay.indexOf(q) < 0) return;
+					}
+					filtered.push({ r: r, idx: idx, matchParts: matchParts });
+				});
+				if (!rules.length) {
+					ruleTableSlot.appendChild(E('div', { 'class': 'mw-empty' }, _('No policy steering rules defined. All traffic follows the Default Multi-WAN Pool or main routing table.')));
+					return;
+				}
+				if (!filtered.length) {
+					ruleTableSlot.appendChild(E('div', { 'class': 'mw-empty' }, _('No rules matched your filter.')));
+					return;
+				}
+				var rows = filtered.map(function(entry) {
+					var r = entry.r, idx = entry.idx, matchParts = entry.matchParts;
+					var hasDomOrApp = (r.match_app_cat && r.match_app_cat.length) || (r.match_apps && r.match_apps.length) || (r.match_domains && r.match_domains.length);
+					var splitActive = hasDomOrApp && r.split_dns !== false && r.target && r.target.indexOf('pool:') !== 0;
+					return E('tr', {}, [
+						E('td', {}, E('div', { 'class': 'mw-order-btns' }, [
+							E('button', {
+								'class': 'btn cbi-button',
+								'disabled': idx === 0 ? 'disabled' : null,
+								'title': _('Move Up'),
+								'click': function() { moveRule(idx, -1); }
+							}, '▲'),
+							E('button', {
+								'class': 'btn cbi-button',
+								'disabled': idx === rules.length - 1 ? 'disabled' : null,
+								'title': _('Move Down'),
+								'click': function() { moveRule(idx, 1); }
+							}, '▼')
+						])),
+						E('td', {}, [ E('strong', {}, r.name || r.id), E('div', { 'class': 'mw-mono', 'style': 'color:var(--mw-muted)' }, '#' + (idx + 1) + ' · ' + r.id) ]),
+						E('td', {}, mw.badge(r.enabled ? _('Enabled') : _('Disabled'), r.enabled ? 'good' : '')),
+						E('td', { 'class': 'mw-mono' }, [
+							E('div', {}, matchParts.join(' · ') || _('All Traffic')),
+							splitActive ? E('div', { 'style': 'margin-top:3px' }, mw.badge(_('Per-WAN Split DNS'), 'info')) : ''
+						]),
+						E('td', {}, mw.badge(r.target || '-', 'accent')),
+						E('td', {}, r.on_offline === 'reject' ? mw.badge(_('Strict Reject'), 'danger') : mw.badge(_('Fallback'), '')),
+						E('td', {}, E('div', { 'class': 'mw-actions' }, [
+							E('button', { 'class': 'btn cbi-button', 'click': function() { withAppCatalog(function(cat) { self.openRuleModal(r, routeSvcs, pools, ipsets, presentPorts, wanUplinkPorts, cat, ispDb, function() { reload(true); }); }); } }, _('Edit')),
+							E('button', { 'class': 'btn cbi-button cbi-button-negative', 'click': function() { mw.callDeleteRule(r.id).then(function() { reload(true); }); } }, _('Delete'))
+						]))
+					]);
+				});
+				ruleTableSlot.appendChild(E('div', { 'class': 'mw-table-wrap' }, [
 					E('table', { 'class': 'mw-table' }, [
 						E('thead', {}, E('tr', {}, [
 							E('th', {}, _('Order')),
@@ -1339,9 +1384,36 @@ return view.extend({
 							E('th', {}, _('On Offline')),
 							E('th', {}, _('Actions'))
 						])),
-						E('tbody', {}, ruleRows)
+						E('tbody', {}, rows)
 					])
-				]) : E('div', { 'class': 'mw-empty' }, _('No policy steering rules defined. All traffic follows the Default Multi-WAN Pool or main routing table.'))
+				]));
+			}
+
+			var fRuleSearch = E('input', {
+				'type': 'text',
+				'value': ruleQuery,
+				'placeholder': _('Filter rules by name, IP, domain, ISP, or target...')
+			});
+			fRuleSearch.addEventListener('input', function() {
+				ruleQuery = fRuleSearch.value;
+				renderRuleTable();
+			});
+			renderRuleTable();
+
+			var ruleCard = E('div', { 'class': 'mw-card' }, [
+				E('div', { 'class': 'mw-card-head' }, [
+					E('h3', { 'class': 'mw-card-title' }, _('Tier 1 · Explicit Policy Steering Rules (Highest Priority)')),
+					E('button', {
+						'class': 'btn cbi-button cbi-button-positive',
+						'click': function() { withAppCatalog(function(cat) { self.openRuleModal(null, routeSvcs, pools, ipsets, presentPorts, wanUplinkPorts, cat, ispDb, function() { reload(true); }); }); }
+					}, _('Add Rule'))
+				]),
+				E('div', { 'class': 'mw-filter-bar' }, [
+					fRuleSearch,
+					E('span', { 'class': 'mw-mono', 'style': 'font-size:11.5px;color:var(--mw-muted)' },
+						_('Evaluated top-to-bottom before P2P, Auto-Pilot & Pools'))
+				]),
+				ruleTableSlot
 			]);
 
 			var proApCard = mw.buildAutopilotCard(apData, st, { mode: 'pro', onRefresh: reload });
@@ -1442,28 +1514,142 @@ return view.extend({
 				]) : E('div', { 'class': 'mw-empty' }, _('No custom IP-Sets defined yet. Use the built-in ISP databases above or add custom CIDR blocks for company/server subnets.'))
 			]);
 
-			rootSlot.appendChild(E('div', { 'class': 'mw-header' }, [
-				E('div', {}, [
-					E('div', { 'class': 'mw-eyebrow' }, _('Pro Mode (CCIE) · Policy Engine & Data Plane')),
-					E('h2', {}, _('Multi-WAN Pools, App/Domain Rules & ISP Databases')),
-					E('p', { 'class': 'mw-subtitle' },
-						_('Combine dynamic sliding-timeout Session Persistence, 378-app & wildcard domain rules with Per-WAN Split DNS, built-in China ISP CIDRs, and P2P aggregation at 0% CPU FE hardware offload.'))
+			var enabledRulesCnt = rules.filter(function(r) { return r.enabled; }).length;
+			var totalIspPrefixes = ispDb.reduce(function(acc, it) { return acc + (Number(it.count) || 0); }, 0);
+			var apSum = (apData && apData.summary) || {};
+			var defPoolName = g.default_pool ? (poolNameMap[g.default_pool] || g.default_pool) : _('Main Table');
+
+			var proNocStrip = E('div', { 'class': 'mw-noc-strip' }, [
+				E('span', { 'class': 'mw-noc-item' }, [
+					E('span', { 'class': 'mw-led ' + (enabledRulesCnt > 0 ? 'is-up' : '') }),
+					E('span', {}, 'T1 RULES'),
+					E('strong', {}, enabledRulesCnt + '/' + rules.length)
 				]),
-				E('div', { 'class': 'mw-actions' }, [
-					mw.buildModeToggle('pro', renderAll),
-					E('button', { 'class': 'btn cbi-button', 'click': function() { mw.openExportModal('full', 'json'); } }, _('Export Config')),
-					E('button', { 'class': 'btn cbi-button', 'click': function() { mw.openImportModal(reload); } }, _('Import')),
-					E('button', { 'class': 'btn cbi-button', 'click': function() { mw.showPreviewModal(); } }, _('Preview Ruleset')),
-					E('button', { 'class': 'btn cbi-button cbi-button-action', 'click': doApply }, _('Apply Now'))
+				E('span', { 'class': 'mw-noc-sep' }),
+				E('span', { 'class': 'mw-noc-item' }, [
+					E('span', { 'class': 'mw-led ' + (g.p2p_accel_enabled ? 'is-up' : '') }),
+					E('span', {}, 'T2 P2P'),
+					E('strong', {}, g.p2p_accel_enabled ? (g.p2p_accel_pool || 'ON') : 'OFF')
+				]),
+				E('span', { 'class': 'mw-noc-sep' }),
+				E('span', { 'class': 'mw-noc-item' }, [
+					E('span', { 'class': 'mw-led ' + (g.autopilot_enabled ? 'is-up' : '') }),
+					E('span', {}, 'T3 AUTOPILOT'),
+					E('strong', {}, g.autopilot_enabled ? ((apSum.classified || 0) + ' ' + _('steered')) : 'OFF')
+				]),
+				E('span', { 'class': 'mw-noc-sep' }),
+				E('span', { 'class': 'mw-noc-item' }, [
+					E('span', {}, 'T4 DEFAULT'),
+					E('strong', {}, defPoolName)
+				]),
+				E('span', { 'class': 'mw-noc-sep' }),
+				E('span', { 'class': 'mw-noc-item' }, [
+					E('span', {}, 'ISP CIDRs'),
+					E('strong', {}, mw.fmtCount(totalIspPrefixes))
+				]),
+				E('span', { 'class': 'mw-noc-sep' }),
+				E('span', { 'class': 'mw-noc-item' }, [
+					E('span', {}, 'IP-SETS'),
+					E('strong', {}, String(ipsets.length))
+				])
+			]);
+
+			var tierBar = E('div', { 'class': 'mw-tier-bar' }, [
+				E('button', {
+					'type': 'button',
+					'class': 'mw-tier-step' + (proTab === 'rules' ? ' is-active' : ''),
+					'click': function() { proTab = 'rules'; renderAll('pro'); }
+				}, [
+					E('span', { 'class': 'mw-tier-tag' }, 'TIER 1 →'),
+					E('span', { 'class': 'mw-tier-name' }, _('Explicit Steering Rules')),
+					E('span', { 'class': 'mw-tier-meta' }, enabledRulesCnt + ' ' + _('active') + ' · ' + _('Highest Priority'))
+				]),
+				E('button', {
+					'type': 'button',
+					'class': 'mw-tier-step' + (proTab === 'pools' ? ' is-active' : ''),
+					'click': function() { proTab = 'pools'; renderAll('pro'); }
+				}, [
+					E('span', { 'class': 'mw-tier-tag' }, 'TIER 2 →'),
+					E('span', { 'class': 'mw-tier-name' }, _('P2P / BT Aggregation')),
+					E('span', { 'class': 'mw-tier-meta' }, g.p2p_accel_enabled ? (_('Pool:') + ' ' + (g.p2p_accel_pool || '-')) : _('Disabled'))
+				]),
+				E('button', {
+					'type': 'button',
+					'class': 'mw-tier-step' + (proTab === 'autopilot' ? ' is-active' : ''),
+					'click': function() { proTab = 'autopilot'; renderAll('pro'); }
+				}, [
+					E('span', { 'class': 'mw-tier-tag' }, 'TIER 3a/3b →'),
+					E('span', { 'class': 'mw-tier-name' }, _('Auto-Pilot & /24 Affinity')),
+					E('span', { 'class': 'mw-tier-meta' }, g.autopilot_enabled ? ((apSum.classified || 0) + ' ' + _('routed')) : _('Standby'))
+				]),
+				E('button', {
+					'type': 'button',
+					'class': 'mw-tier-step' + (proTab === 'pools' ? ' is-active' : ''),
+					'click': function() { proTab = 'pools'; renderAll('pro'); }
+				}, [
+					E('span', { 'class': 'mw-tier-tag' }, 'TIER 4'),
+					E('span', { 'class': 'mw-tier-name' }, _('Pools & Persistence')),
+					E('span', { 'class': 'mw-tier-meta' }, pools.length + ' ' + _('pools') + ' · ' + defPoolName)
+				])
+			]);
+
+			var proWsDefs = [
+				{ id: 'rules', label: _('Explicit Rules'), cnt: String(rules.length) },
+				{ id: 'pools', label: _('Pools & P2P Agg'), cnt: String(pools.length) },
+				{ id: 'autopilot', label: _('Auto-Pilot Matrix'), cnt: String(apSum.classified || 0) },
+				{ id: 'sets', label: _('ISP CIDR & IP-Sets'), cnt: ispDb.length + '/' + ipsets.length }
+			];
+			var proWsBar = E('div', { 'class': 'mw-pro-ws-tabs', 'role': 'tablist' }, proWsDefs.map(function(ws) {
+				return E('button', {
+					'type': 'button',
+					'role': 'tab',
+					'class': 'mw-pro-ws-tab' + (proTab === ws.id ? ' is-active' : ''),
+					'click': function() {
+						proTab = ws.id;
+						renderAll('pro');
+					}
+				}, [
+					E('span', {}, ws.label),
+					E('span', { 'class': 'mw-pro-ws-cnt' }, ws.cnt)
+				]);
+			}));
+
+			rootSlot.appendChild(E('div', { 'class': 'mw-header is-tiered' }, [
+				E('div', { 'class': 'mw-header-top' }, [
+					E('div', { 'class': 'mw-header-title' }, [
+						E('div', { 'class': 'mw-eyebrow' }, _('Pro Mode · Policy Engine & Data Plane')),
+						E('h2', {}, _('Multi-WAN Pools, App/Domain Rules & ISP Databases')),
+						E('p', { 'class': 'mw-subtitle' },
+							_('Combine dynamic sliding-timeout Session Persistence, 378-app & wildcard domain rules with Per-WAN Split DNS, built-in China ISP CIDRs, and P2P aggregation at 0% CPU FE hardware offload.'))
+					]),
+					E('div', { 'class': 'mw-header-pin' }, [ mw.buildModeToggle('pro', renderAll) ])
+				]),
+				E('div', { 'class': 'mw-header-bar' }, [
+					E('div', { 'class': 'mw-actions' }, [
+						E('button', { 'class': 'btn cbi-button', 'click': function() { mw.openExportModal('full', 'json'); } }, _('Export Config')),
+						E('button', { 'class': 'btn cbi-button', 'click': function() { mw.openImportModal(reload); } }, _('Import')),
+						E('button', { 'class': 'btn cbi-button', 'click': function() { mw.showPreviewModal(); } }, _('Preview Ruleset'))
+					]),
+					E('div', { 'class': 'mw-actions' }, [
+						E('button', { 'class': 'btn cbi-button cbi-button-action', 'click': doApply }, _('Apply Now'))
+					])
 				])
 			]));
 			if (pendingBanner) rootSlot.appendChild(pendingBanner);
-			rootSlot.appendChild(poolCard);
-			rootSlot.appendChild(p2pCard);
-			rootSlot.appendChild(ruleCard);
-			rootSlot.appendChild(proApCard);
-			rootSlot.appendChild(ispCard);
-			rootSlot.appendChild(ipsetCard);
+			rootSlot.appendChild(proNocStrip);
+			rootSlot.appendChild(tierBar);
+			rootSlot.appendChild(proWsBar);
+			if (proTab === 'pools') {
+				rootSlot.appendChild(poolCard);
+				rootSlot.appendChild(p2pCard);
+			} else if (proTab === 'autopilot') {
+				rootSlot.appendChild(proApCard);
+			} else if (proTab === 'sets') {
+				rootSlot.appendChild(ispCard);
+				rootSlot.appendChild(ipsetCard);
+			} else {
+				rootSlot.appendChild(ruleCard);
+			}
 		}
 
 		renderAll(curMode);

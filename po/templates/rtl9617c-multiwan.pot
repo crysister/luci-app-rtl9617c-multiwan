@@ -2158,13 +2158,13 @@ msgstr ""
 msgid "Prioritizes your main broadband line until load hits the threshold (e.g. 80%), then smoothly overflows new connections onto backup lines."
 msgstr ""
 
-msgid "Pro Mode (CCIE)"
+msgid "Pro Mode"
 msgstr ""
 
-msgid "Pro Mode (CCIE) · Optical Gateway Control Plane"
+msgid "Pro Mode · Optical Gateway Control Plane"
 msgstr ""
 
-msgid "Pro Mode (CCIE) · Policy Engine & Data Plane"
+msgid "Pro Mode · Policy Engine & Data Plane"
 msgstr ""
 
 msgid "Probe"
@@ -2257,7 +2257,7 @@ msgstr ""
 msgid "Strict No-Leak (Block traffic if line is offline)"
 msgstr ""
 
-msgid "Switch to Pro Mode (CCIE) →"
+msgid "Switch to Pro Mode →"
 msgstr ""
 
 msgid "Switch to backup WAN smoothly (Recommended)"
@@ -2510,4 +2510,700 @@ msgid "WAN Device"
 msgstr ""
 
 msgid "saved and reloading."
+msgstr ""
+
+msgid "1. Failover Sensitivity"
+msgstr ""
+
+msgid "2. Everyday Switches"
+msgstr ""
+
+msgid "3. Config Backup & Safe Rollback"
+msgstr ""
+
+msgid "Auto-Failback to Primary WAN"
+msgstr ""
+
+msgid "Auto-Pilot Smart App Optimization"
+msgstr ""
+
+msgid "Auto-Pilot updated."
+msgstr ""
+
+msgid "Automatically move traffic back to your primary broadband once it recovers."
+msgstr ""
+
+msgid "Automatically trial apps across WANs and steer them to the lower-latency line."
+msgstr ""
+
+msgid "Back up or restore your Multi-WAN configuration anytime, or roll back to the automatic pre-apply snapshot to restore your original LAN ports and firewall."
+msgstr ""
+
+msgid "Balanced (Recommended)"
+msgstr ""
+
+msgid "Check every %ds · Timeout %ds · Switch after %d misses (~%ds) · Recover after %d hits"
+msgstr ""
+
+msgid "Check every 10s and switch after 4 misses (~40s). Absorbs brief ISP hiccups on jittery lines."
+msgstr ""
+
+msgid "Check every 3s and switch after 2 misses (~6s). Best for gaming, live streaming, and voice calls."
+msgstr ""
+
+msgid "Check every 5s and switch after 3 misses (~15s). Ideal for daily home use without false switches."
+msgstr ""
+
+msgid "Conservative"
+msgstr ""
+
+msgid "Consumer Scene Mode · Failover & Backup"
+msgstr ""
+
+msgid "Custom (Pro)"
+msgstr ""
+
+msgid "Custom Pro Timers"
+msgstr ""
+
+msgid "Failover Sensitivity & Safe Backup"
+msgstr ""
+
+msgid "Failover sensitivity saved. Click Apply Now to activate."
+msgstr ""
+
+msgid "Fast Failover"
+msgstr ""
+
+msgid "Import Config"
+msgstr ""
+
+msgid "Master switch for multi-broadband load balancing, failover, and policy steering."
+msgstr ""
+
+msgid "Multi-WAN & Service Orchestrator"
+msgstr ""
+
+msgid "Need custom probe timers, optical uplink device, proxy outbound fwmark pinning, 1D-TCN self-learning knobs, or Auto-Pilot thresholds?"
+msgstr ""
+
+msgid "Orchestrator Enabled"
+msgstr ""
+
+msgid "Pick how quickly traffic switches when a line drops, toggle everyday protections, or back up and roll back your network safely."
+msgstr ""
+
+msgid "Prevent routing loops with OpenClash, PassWall, or Sing-box (skips proxy marks & Fake-IP)."
+msgstr ""
+
+msgid "Pro Mode · Safety, AI Engine & Failover Tuning"
+msgstr ""
+
+msgid "Rollback to Original Network"
+msgstr ""
+
+msgid "Save Sensitivity"
+msgstr ""
+
+msgid "Select a sensitivity profile above, or edit custom timers in Pro Mode."
+msgstr ""
+
+msgid "Setting saved. Click Apply Now to activate changes."
+msgstr ""
+
+msgid "Transparent Proxy Compatibility"
+msgstr ""
+
+msgid "Tune active failover thresholds, hardware flow eviction, 1D-TCN self-learning, Auto-Pilot trial budgets, and snapshot recovery."
+msgstr ""
+
+msgid "~15s"
+msgstr ""
+
+msgid "~40s"
+msgstr ""
+
+msgid "~6s"
+msgstr ""
+
+msgid "32-bit Conntrack / Fwmark Isolation Register"
+msgstr ""
+
+msgid "362 params (1.4 KB), CBF safety shield [0.25x–1.50x], 10% deadband, and rolling MAE circuit breaker."
+msgstr ""
+
+msgid "8-Stage Data-Plane Pipeline & Bitmask Isolation"
+msgstr ""
+
+msgid "<=3 probes/min; promotes winning WAN on >15ms advantage across 2 consecutive wins (24h TTL)."
+msgstr ""
+
+msgid "AI & 1D-TCN Engine"
+msgstr ""
+
+msgid "AI & Self-Learning"
+msgstr ""
+
+msgid "Active Low-Budget Hot-/24 RTT WAN Affinity Probing"
+msgstr ""
+
+msgid "All Events"
+msgstr ""
+
+msgid "Allow Binding All Physical LAN Ports Away from br-lan"
+msgstr ""
+
+msgid "Auto-Enlist Managed WANs into Firewall WAN Zone"
+msgstr ""
+
+msgid "Auto-Pilot & /24 Affinity"
+msgstr ""
+
+msgid "Auto-Pilot Matrix"
+msgstr ""
+
+msgid "Auto-Pilot Tuning"
+msgstr ""
+
+msgid "Auto-Promote Clean Non-CDN /24 Subnets"
+msgstr ""
+
+msgid "Automatically Switch Back on Primary WAN Recovery"
+msgstr ""
+
+msgid "Automatically bind mwan_* interfaces into firewall wan zone on apply."
+msgstr ""
+
+msgid "Bans /24 promotion and shrinks TTL to 60s when a single IP serves multiple distinct root domains."
+msgstr ""
+
+msgid "Bypassed"
+msgstr ""
+
+msgid "Click Refresh Kernel State to load live kernel tables."
+msgstr ""
+
+msgid "Computed Timers · Check every %ds (timeout %ds) · Failover after ~%ds (%d misses) · Failback after ~%ds (%d hits)"
+msgstr ""
+
+msgid "Control Plane & Proxy"
+msgstr ""
+
+msgid "Controls L1 DPI backfill, L2 elephant P2P promotion, and L3 1D-TCN forecasting."
+msgstr ""
+
+msgid "Copy JSON"
+msgstr ""
+
+msgid "Copy Log"
+msgstr ""
+
+msgid "Copy Output"
+msgstr ""
+
+msgid "DPI Incremental DoH/SNI Backfill & Shared CDN IP Collision Guard"
+msgstr ""
+
+msgid "Dangerous override: disables anti-lockout guard and may lock out WebUI if misconfigured."
+msgstr ""
+
+msgid "Data-Plane & Kernel"
+msgstr ""
+
+msgid "Effective Global UCI State"
+msgstr ""
+
+msgid "Elephant Multi-Thread Download Auto-Aggregation"
+msgstr ""
+
+msgid "Enter a 5-tuple or domain and click Trace Packet to inspect live prerouting mark, table, and policy match."
+msgstr ""
+
+msgid "Evaluated top-to-bottom before P2P, Auto-Pilot & Pools"
+msgstr ""
+
+msgid "Event Audit Log"
+msgstr ""
+
+msgid "Evict Failed WAN Conntrack & FE Hardware Flows"
+msgstr ""
+
+msgid "Explicit Rules"
+msgstr ""
+
+msgid "Explicit Steering Rules"
+msgstr ""
+
+msgid "Failover / Online"
+msgstr ""
+
+msgid "Filter rules by name, IP, domain, ISP, or target..."
+msgstr ""
+
+msgid "Flush dead conntrack and RTL9617C FE hardware flowtable entries during fake-up failover to prevent blackholes."
+msgstr ""
+
+msgid "Highest Priority"
+msgstr ""
+
+msgid "ISP CIDR & IP-Sets"
+msgstr ""
+
+msgid "Idle-Time L2-Anchored Self-Supervised Fine-Tuning"
+msgstr ""
+
+msgid "Inline Packet Route Tracer"
+msgstr ""
+
+msgid "Live Kernel Routing & nftables Inspector"
+msgstr ""
+
+msgid "Loading live kernel pipeline telemetry..."
+msgstr ""
+
+msgid "Master control-plane switch for trackd health daemon, policy routing tables 120–149, and inet rtl9617c_mwan."
+msgstr ""
+
+msgid "NOC Failover, Overflow & Probe Audit Stream"
+msgstr ""
+
+msgid "No failover events recorded for this filter."
+msgstr ""
+
+msgid "No rules matched your filter."
+msgstr ""
+
+msgid "Overflow / Degraded"
+msgstr ""
+
+msgid "P2P / BT Aggregation"
+msgstr ""
+
+msgid "Pools & P2P Agg"
+msgstr ""
+
+msgid "Pools & Persistence"
+msgstr ""
+
+msgid "Preempt lower-priority standby links once primary WAN passes recovery threshold."
+msgstr ""
+
+msgid "Probe / System"
+msgstr ""
+
+msgid "Promotes >=4 parallel flows & >=2 MiB into the P2P aggregation pool (Finance/Banking excluded)."
+msgstr ""
+
+msgid "Promotes clean /24 clusters (>=3 distinct nodes in 10m) to a 6h TTL dynamic set."
+msgstr ""
+
+msgid "Pure-C11 Pretrained 1D-TCN 6s Congestion Forecaster"
+msgstr ""
+
+msgid "Reserved"
+msgstr ""
+
+msgid "Run hook at mangle+5, skip lower-16-bit proxy marks, TUN interfaces, and Fake-IP 198.18.0.0/15."
+msgstr ""
+
+msgid "Runs low-budget TCP handshake trials across routed WANs and automatically populates Tier-3a steering sets."
+msgstr ""
+
+msgid "Runs only when 1m CPU load < 0.35 using a RAM-only ring buffer (zero flash wear)."
+msgstr ""
+
+msgid "Sampled"
+msgstr ""
+
+msgid "Snapshot & Raw Config"
+msgstr ""
+
+msgid "Tables 120–149"
+msgstr ""
+
+msgid "Telemetry & Matrix"
+msgstr ""
+
+msgid "Tier 1 · Explicit Policy Steering Rules (Highest Priority)"
+msgstr ""
+
+msgid "Tier 2 · P2P / Multi-Thread Aggregation Synergy"
+msgstr ""
+
+msgid "Timestamp"
+msgstr ""
+
+msgid "Trace Packet"
+msgstr ""
+
+msgid "Transparent Proxy / Fake-IP"
+msgstr ""
+
+msgid "Transparent Proxy Zero-Conflict Mode"
+msgstr ""
+
+msgid "active"
+msgstr ""
+
+msgid "mangle+5 · Zero-Conflict Plane"
+msgstr ""
+
+msgid "steered"
+msgstr ""
+
+msgid "untouched"
+msgstr ""
+
+msgid "Drag to pan · Wheel to zoom · Double-click to fit"
+msgstr ""
+
+msgid "Exit Fullscreen"
+msgstr ""
+
+msgid "Fit"
+msgstr ""
+
+msgid "Fullscreen"
+msgstr ""
+
+msgid "Reset 1:1"
+msgstr ""
+
+msgid "Zoom In"
+msgstr ""
+
+msgid "Zoom Out"
+msgstr ""
+
+msgid "%d of %d broadband lines online and sharing traffic smoothly."
+msgstr ""
+
+msgid "%d of %d broadband lines online — traffic automatically steered to healthy lines."
+msgstr ""
+
+msgid "Add Your Broadband Lines to Get Started"
+msgstr ""
+
+msgid "Add your optical or Ethernet broadband lines in one place for automatic failover and speed aggregation."
+msgstr ""
+
+msgid "All Broadband Lines Healthy"
+msgstr ""
+
+msgid "Auto-Pilot active"
+msgstr ""
+
+msgid "Check your fiber or Ethernet uplinks, or bind an existing broadband interface below."
+msgstr ""
+
+msgid "Current Multi-Broadband Mode"
+msgstr ""
+
+msgid "Enable hardware flow offloading in Firewall for zero-CPU speeds."
+msgstr ""
+
+msgid "Failover Protection Active"
+msgstr ""
+
+msgid "Full line speed with minimal router heat and CPU load."
+msgstr ""
+
+msgid "Handles daily browsing, streaming, and automatic backup smoothly."
+msgstr ""
+
+msgid "Hardware Acceleration"
+msgstr ""
+
+msgid "Lines Online"
+msgstr ""
+
+msgid "Live Download"
+msgstr ""
+
+msgid "Live Internet Speed & Ping"
+msgstr ""
+
+msgid "Live Upload"
+msgstr ""
+
+msgid "Manage Broadband"
+msgstr ""
+
+msgid "Multi-Broadband Standby"
+msgstr ""
+
+msgid "Need zoomable topology canvas, 8-stage kernel pipeline, live ip rules, route tracer, or 1D-TCN telemetry?"
+msgstr ""
+
+msgid "No Active Broadband Lines"
+msgstr ""
+
+msgid "No line drops or failover switches recorded. Your connection is steady."
+msgstr ""
+
+msgid "Ready to Connect Your Existing Broadband"
+msgstr ""
+
+msgid "Recent Line Health"
+msgstr ""
+
+msgid "Smooth & Stable"
+msgstr ""
+
+msgid "Software Forwarding"
+msgstr ""
+
+msgid "Your native router internet is running normally. Enable the orchestrator to activate multi-broadband speed-up and automatic failover."
+msgstr ""
+
+msgid "Zero-CPU ASIC Acceleration"
+msgstr ""
+
+msgid "apps optimized"
+msgstr ""
+
+msgid "%d Broadband / Service Line(s) Ready"
+msgstr ""
+
+msgid "Existing Broadband Detected"
+msgstr ""
+
+msgid "Connect Your Broadband Lines"
+msgstr ""
+
+msgid "All managed broadband lines and port assignments are active. Add another line anytime for speed-up or backup."
+msgstr ""
+
+msgid "Your lines are configured and ready. Click Enable & Apply to turn on multi-broadband management."
+msgstr ""
+
+msgid "Bind your existing router broadband with one click (zero disconnect), or edit it directly without enabling Multi-WAN."
+msgstr ""
+
+msgid "Add optical fiber or Ethernet broadband lines in one place — no complex VLAN or routing setup needed."
+msgstr ""
+
+msgid "Managed Lines"
+msgstr ""
+
+msgid "Ready to Bind"
+msgstr ""
+
+msgid "Physical Ports"
+msgstr ""
+
+msgid "+ Add Broadband Line"
+msgstr ""
+
+msgid "Connected"
+msgstr ""
+
+msgid "Waiting for IP"
+msgstr ""
+
+msgid "Account"
+msgstr ""
+
+msgid "1. Existing Router Broadband (One-Click Connect)"
+msgstr ""
+
+msgid "Optical Fiber (pon0)"
+msgstr ""
+
+msgid "Ethernet Port"
+msgstr ""
+
+msgid "Native Interface"
+msgstr ""
+
+msgid "Broadband"
+msgstr ""
+
+msgid "2. Connected Broadband & IPTV Lines"
+msgstr ""
+
+msgid "1. Connected Broadband & IPTV Lines"
+msgstr ""
+
+msgid "No broadband lines added yet. Bind an existing router interface above or click + Add Broadband Line."
+msgstr ""
+
+msgid "Home LAN (Default)"
+msgstr ""
+
+msgid "Pass-through:"
+msgstr ""
+
+msgid "Dedicated to"
+msgstr ""
+
+msgid "Home LAN"
+msgstr ""
+
+msgid "Dedicated"
+msgstr ""
+
+msgid "Used as broadband uplink by"
+msgstr ""
+
+msgid "Port Purpose"
+msgstr ""
+
+msgid "3. Physical Port Roles"
+msgstr ""
+
+msgid "2. Physical Port Roles"
+msgstr ""
+
+msgid "Port roles saved. Click Apply Now to activate."
+msgstr ""
+
+msgid "Save Port Roles"
+msgstr ""
+
+msgid "Keep ports as Home LAN for regular devices, or dedicate a port to an IPTV box or specific broadband line."
+msgstr ""
+
+msgid "Need single-line tagged VLAN multiplexing, same-VLAN macvlan multi-dial, custom MAC spoofing, or native OpenWrt interface shortcuts?"
+msgstr ""
+
+msgid "Consumer Scene Mode · Broadband & Ports"
+msgstr ""
+
+msgid "Broadband Lines & Physical Ports"
+msgstr ""
+
+msgid "Connect your fiber or Ethernet broadband lines in one click and assign simple roles to each LAN port."
+msgstr ""
+
+msgid "unbound"
+msgstr ""
+
+msgid "Uplink Services"
+msgstr ""
+
+msgid "Existing OpenWrt WANs"
+msgstr ""
+
+msgid "LAN Port & VLAN Matrix"
+msgstr ""
+
+msgid "Pro Mode · Layer 1 & 2 Topology Orchestrator"
+msgstr ""
+
+msgid "No unmanaged OpenWrt WAN interfaces detected in /etc/config/network."
+msgstr ""
+
+msgid "Your multi-broadband traffic follows this smart scenario automatically, with Auto-Pilot optimizing popular apps in the background."
+msgstr ""
+
+msgid "Active Broadband"
+msgstr ""
+
+msgid "Auto-Optimized Apps"
+msgstr ""
+
+msgid "Custom Pin Rules"
+msgstr ""
+
+msgid "Failover & Safety Protection Active"
+msgstr ""
+
+msgid "Safety Guard Ready (Standby)"
+msgstr ""
+
+msgid "Automatic broadband health monitoring, proxy loop prevention, and one-click snapshot recovery keep your home network resilient."
+msgstr ""
+
+msgid "Proxy Guard On"
+msgstr ""
+
+msgid "Proxy Guard Off"
+msgstr ""
+
+msgid "Switchover Speed"
+msgstr ""
+
+msgid "Auto-Recover Time"
+msgstr ""
+
+msgid "Click any node to trace causal cone · Drag to pan · Wheel to zoom"
+msgstr ""
+
+msgid "Simulated Burst (Bufferbloat)"
+msgstr ""
+
+msgid "Pretrained Base (Standby)"
+msgstr ""
+
+msgid "Live Baseline"
+msgstr ""
+
+msgid "Exit Burst Sim"
+msgstr ""
+
+msgid "Simulate Burst"
+msgstr ""
+
+msgid "Reset t0"
+msgstr ""
+
+msgid "Receptive Field"
+msgstr ""
+
+msgid "frames"
+msgstr ""
+
+msgid "Mid-Layer Tap"
+msgstr ""
+
+msgid "Forward Causal Cone"
+msgstr ""
+
+msgid "no past leak"
+msgstr ""
+
+msgid "Mean over 16 frames · trend"
+msgstr ""
+
+msgid "Peak burst"
+msgstr ""
+
+msgid "Click to inspect causal cone"
+msgstr ""
+
+msgid "Causal Influence"
+msgstr ""
+
+msgid "Causal RF"
+msgstr ""
+
+msgid "High Congestion"
+msgstr ""
+
+msgid "Rising Load"
+msgstr ""
+
+msgid "Clear Headroom"
+msgstr ""
+
+msgid "Stability"
+msgstr ""
+
+msgid "3-Layer CBF Safety Shield"
+msgstr ""
+
+msgid "Anti-Flap"
+msgstr ""
+
+msgid "Idle L2-Anchored SGD"
+msgstr ""
+
+msgid "Frozen Base"
+msgstr ""
+
+msgid "Anchor → BASE_WEIGHTS · Zero Flash Wear"
+msgstr ""
+
+msgid "1D-TCN Dilated Causal Convolution Path & CBF Safety Shield"
 msgstr ""

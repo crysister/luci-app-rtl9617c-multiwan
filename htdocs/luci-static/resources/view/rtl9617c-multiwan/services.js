@@ -797,33 +797,387 @@ return view.extend({
 			])
 		]);
 
-		var mainCards = (existingCard ? [existingCard, svcCard, bindCard] : [svcCard, bindCard]).concat([nativeShortcuts]);
-		return E('div', { 'class': 'rtlmw' }, [
-			E('div', { 'class': 'mw-header' }, [
-				E('div', {}, [
-					E('div', { 'class': 'mw-eyebrow' }, _('Layer 1 & 2 Topology Orchestrator')),
-					E('h2', {}, _('WAN Services & Port Binding Matrix')),
-					E('p', { 'class': 'mw-subtitle' },
-						_('Manage single or multiple broadband lines, compile safe bridges, VLANs, isolated ports, and macvlan stacks without conflicting with IPTV v2 or hardware multicast.'))
-				]),
-				E('div', { 'class': 'mw-actions' }, [
-					E('button', { 'class': 'btn cbi-button', 'click': function() { mw.showPreviewModal(); } }, _('Preview Topology')),
-					E('button', {
-						'class': 'btn cbi-button cbi-button-action',
-						'click': function() {
-							if (standbyNeedsEnable) {
-								mw.callSaveGlobal({ enabled: '1' }).then(function() {
-									return mw.runApply(reload);
-								}, function(err) {
-									ui.addNotification(null, E('p', String(err && err.message ? err.message : err)), 'error');
-								});
-							} else {
-								mw.runApply(reload);
+		var fe = (st && st.fe) || {};
+		var feRes = fe.resources || {};
+		var mv = (st && st.macvlan_hw_offload) || {};
+		var smacUsed = (feRes.source_mac && feRes.source_mac.used) || 0;
+		var smacMax = (feRes.source_mac && feRes.source_mac.max) || 15;
+		var eifUsed = (feRes.interface && feRes.interface.used) || 0;
+		var eifMax = (feRes.interface && feRes.interface.max) || 32;
+		var unboundCnt = existingWans.filter(function(ew) { return !ew.bound_service_id; }).length;
+		var curMode = mw.getUiMode(st);
+		var proTab = services.length ? 'services' : (existingWans.length ? 'existing' : 'services');
+		var rootSlot = E('div', { 'class': 'rtlmw' });
+
+		function doApplyAction() {
+			if (standbyNeedsEnable) {
+				mw.callSaveGlobal({ enabled: '1' }).then(function() {
+					return mw.runApply(reload);
+				}, function(err) {
+					ui.addNotification(null, E('p', String(err && err.message ? err.message : err)), 'error');
+				});
+			} else {
+				mw.runApply(reload);
+			}
+		}
+
+		function makeOrbSvg(kind) {
+			var ns = 'http://www.w3.org/2000/svg';
+			var paths = {
+				wan: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z',
+				ok: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-4 10.2l2.7 2.8 5.3-5.6'
+			};
+			var svg = document.createElementNS(ns, 'svg');
+			svg.setAttribute('viewBox', '0 0 24 24');
+			svg.setAttribute('width', '24');
+			svg.setAttribute('height', '24');
+			svg.setAttribute('fill', 'none');
+			svg.setAttribute('stroke', 'currentColor');
+			svg.setAttribute('stroke-width', '2');
+			svg.setAttribute('stroke-linecap', 'round');
+			svg.setAttribute('stroke-linejoin', 'round');
+			var p = document.createElementNS(ns, 'path');
+			p.setAttribute('d', paths[kind] || paths.wan);
+			svg.appendChild(p);
+			return svg;
+		}
+
+		function renderAll(mode) {
+			curMode = (mode === 'pro') ? 'pro' : 'scene';
+			rootSlot.className = 'rtlmw' + (curMode === 'pro' ? ' is-pro' : '');
+			rootSlot.innerHTML = '';
+
+			/* ==================== CONSUMER SCENE MODE (Flagship Broadband & Ports) ==================== */
+			if (curMode === 'scene') {
+				var heroTone = services.length > 0 ? (g.enabled ? 'is-good' : 'is-warn') : '';
+				var heroTitle = services.length > 0
+					? _('%d Broadband / Service Line(s) Ready').format(services.length)
+					: (unboundCnt > 0 ? _('Existing Broadband Detected') : _('Connect Your Broadband Lines'));
+				var heroSub = services.length > 0
+					? (g.enabled
+						? _('All managed broadband lines and port assignments are active. Add another line anytime for speed-up or backup.')
+						: _('Your lines are configured and ready. Click Enable & Apply to turn on multi-broadband management.'))
+					: (unboundCnt > 0
+						? _('Bind your existing router broadband with one click (zero disconnect), or edit it directly without enabling Multi-WAN.')
+						: _('Add optical fiber or Ethernet broadband lines in one place — no complex VLAN or routing setup needed.'));
+
+				var sceneHero = E('div', { 'class': 'mw-hero ' + heroTone }, [
+					E('div', { 'class': 'mw-hero-left' }, [
+						E('div', { 'class': 'mw-hero-orb' }, makeOrbSvg(heroTone === 'is-good' ? 'ok' : 'wan')),
+						E('div', { 'style': 'min-width:0' }, [
+							E('div', { 'class': 'mw-hero-title' }, heroTitle),
+							E('div', { 'class': 'mw-hero-sub' }, heroSub),
+							E('div', { 'class': 'mw-hero-pills' }, [
+								mw.badge(_('Managed Lines') + ': ' + services.length, services.length ? 'good' : ''),
+								unboundCnt > 0 ? mw.badge(_('Ready to Bind') + ': ' + unboundCnt, 'info') : '',
+								mw.badge(_('Physical Ports') + ': ' + presentPorts.length, '')
+							])
+						])
+					]),
+					E('div', { 'class': 'mw-actions' }, [
+						E('button', {
+							'class': 'btn cbi-button cbi-button-positive',
+							'click': function() { self.openServiceModal(null, presentPorts, defaultUplink, existingWans, reload); }
+						}, _('+ Add Broadband Line'))
+					])
+				]);
+
+				var sceneExistingWrap = '';
+				if (existingWans.length) {
+					var ewCards = existingWans.map(function(ew) {
+						var btns = [];
+						if (ew.bound_service_id) {
+							btns.push(mw.badge(_('Connected'), 'good'));
+							if (ew.editable) {
+								btns.push(E('button', {
+									'class': 'btn cbi-button',
+									'click': function() { self.openExistingWanModal(ew, reload); }
+								}, _('Edit Native')));
+							}
+						} else {
+							btns.push(E('button', {
+								'class': 'btn cbi-button cbi-button-positive',
+								'click': function() { doAdopt(ew, 'bind'); }
+							}, _('One-Click Bind (Zero-Drop)')));
+							if (ew.editable) {
+								btns.push(E('button', {
+									'class': 'btn cbi-button',
+									'click': function() { self.openExistingWanModal(ew, reload); }
+								}, _('Edit Native')));
 							}
 						}
-					}, standbyNeedsEnable ? _('Enable & Apply') : _('Apply Now'))
+						return E('div', { 'class': 'mw-wan-card' }, [
+							E('div', { 'class': 'mw-wan-card-top' }, [
+								E('div', { 'style': 'display:flex;align-items:center;gap:8px' }, [
+									E('strong', { 'style': 'font-size:15px' }, ew.iface),
+									mw.badge(ew.proto.toUpperCase(), 'accent')
+								]),
+								mw.badge(ew.up ? _('Online') : _('Offline'), ew.up ? 'good' : 'warn')
+							]),
+							E('div', { 'style': 'font-size:12px;color:var(--mw-muted);line-height:1.5' }, [
+								E('div', { 'class': 'mw-mono' }, (ew.ipv4 || _('Waiting for IP')) + (ew.vid != null ? (' · VLAN ' + ew.vid) : '')),
+								ew.username ? E('div', {}, _('Account') + ': ' + ew.username) : ''
+							]),
+							E('div', { 'class': 'mw-actions', 'style': 'margin-top:auto' }, btns)
+						]);
+					});
+					sceneExistingWrap = E('div', { 'class': 'mw-card' }, [
+						E('div', { 'class': 'mw-card-head' }, [
+							E('h3', { 'class': 'mw-card-title' }, _('1. Existing Router Broadband (One-Click Connect)')),
+							mw.badge(existingWans.length + ' ' + _('detected'), 'info')
+						]),
+						E('div', { 'class': 'mw-wan-cards', 'style': 'margin-bottom:0' }, ewCards)
+					]);
+				}
+
+				var sceneSvcCards = services.map(function(s) {
+					var ss = stateMap[s.id] || {};
+					var isExisting = (s.mode === 'existing');
+					var effUp = (isExisting ? (ss.uplink_dev || '') : (s.uplink_dev || defaultUplink)) || defaultUplink;
+					var effVid = isExisting ? ss.vid : s.vid;
+					var upLabel = effUp === 'pon0' ? _('Optical Fiber (pon0)') : (_('Ethernet Port') + ' (' + effUp + ')');
+					var speedTxt = (s.down_mbps || s.up_mbps)
+						? ((s.down_mbps || 0) + 'M ↓ / ' + (s.up_mbps || 0) + 'M ↑')
+						: (isExisting ? (ss.ipv4 || _('Native Interface')) : s.mode.toUpperCase());
+					return E('div', { 'class': 'mw-wan-card' }, [
+						E('div', { 'class': 'mw-wan-card-top' }, [
+							E('div', { 'style': 'display:flex;align-items:center;gap:8px;min-width:0' }, [
+								E('strong', { 'style': 'font-size:15px' }, s.name || s.id),
+								mw.badge(s.type === 'iptv' ? 'IPTV' : _('Broadband'), s.type === 'iptv' ? 'info' : 'accent')
+							]),
+							mw.badge(s.enabled ? ((isExisting && ss.up) ? _('Online') : _('Enabled')) : _('Disabled'), s.enabled ? 'good' : '')
+						]),
+						E('div', { 'style': 'font-size:12px;color:var(--mw-muted);line-height:1.55' }, [
+							E('div', {}, upLabel + (effVid ? (' · VLAN ' + effVid) : '')),
+							E('div', { 'class': 'mw-mono' }, speedTxt)
+						]),
+						E('div', { 'class': 'mw-actions', 'style': 'margin-top:auto' }, [
+							E('button', {
+								'class': 'btn cbi-button',
+								'click': function() { self.openServiceModal(s, presentPorts, defaultUplink, existingWans, reload); }
+							}, _('Edit')),
+							E('button', {
+								'class': 'btn cbi-button cbi-button-negative',
+								'click': function() { mw.callDeleteService(s.id).then(reload); }
+							}, isExisting ? _('Unbind') : _('Delete'))
+						])
+					]);
+				});
+
+				var sceneSvcCard = E('div', { 'class': 'mw-card' }, [
+					E('div', { 'class': 'mw-card-head' }, [
+						E('h3', { 'class': 'mw-card-title' }, existingWans.length ? _('2. Connected Broadband & IPTV Lines') : _('1. Connected Broadband & IPTV Lines')),
+						E('button', {
+							'class': 'btn cbi-button cbi-button-positive',
+							'click': function() { self.openServiceModal(null, presentPorts, defaultUplink, existingWans, reload); }
+						}, _('+ Add Broadband Line'))
+					]),
+					sceneSvcCards.length
+						? E('div', { 'class': 'mw-wan-cards', 'style': 'margin-bottom:0' }, sceneSvcCards)
+						: E('div', { 'class': 'mw-empty' }, _('No broadband lines added yet. Bind an existing router interface above or click + Add Broadband Line.'))
+				]);
+
+				/* Simple consumer LAN port role cards (preserves existing tagged VLANs non-destructively) */
+				var simplePortCtrls = [];
+				var simplePortCards = presentPorts.map(function(port) {
+					var cur = bindMap[port] || { port: port, untagged: 'lan', tagged: [] };
+					var owners = wanOwnersMap[port] || [];
+					var isWanUplink = owners.length > 0;
+					var opts = [
+						E('option', { 'value': 'lan', 'selected': cur.untagged === 'lan' ? 'selected' : null }, _('Home LAN (Default)'))
+					];
+					bridgeSvcs.forEach(function(bs) {
+						opts.push(E('option', { 'value': bs.id, 'selected': cur.untagged === bs.id ? 'selected' : null },
+							_('Pass-through:') + ' ' + (bs.name || bs.id)));
+					});
+					routeSvcs.forEach(function(rs) {
+						var valStr = 'routed:' + rs.id;
+						opts.push(E('option', { 'value': valStr, 'selected': cur.untagged === valStr ? 'selected' : null },
+							_('Dedicated to') + ' ' + (rs.name || rs.id)));
+					});
+					var sel = E('select', { 'disabled': isWanUplink ? 'disabled' : null }, opts);
+					simplePortCtrls.push({ port: port, sel: sel, tagged: cur.tagged || [], isWanUplink: isWanUplink });
+					return E('div', { 'class': 'mw-port-box' }, [
+						E('div', { 'class': 'mw-port-title' }, [
+							E('span', { 'class': 'mw-mono', 'style': 'font-size:13.5px' }, port.toUpperCase()),
+							isWanUplink
+								? mw.badge(_('WAN Uplink'), 'info')
+								: mw.badge(cur.untagged === 'lan' ? _('Home LAN') : _('Dedicated'), cur.untagged === 'lan' ? 'good' : 'accent')
+						]),
+						isWanUplink
+							? E('div', { 'style': 'font-size:12px;color:var(--mw-muted);line-height:1.45' },
+								_('Used as broadband uplink by') + ' ' + owners.join(', '))
+							: E('div', { 'class': 'mw-field', 'style': 'margin-bottom:0' }, [
+								E('label', {}, _('Port Purpose')),
+								sel
+							])
+					]);
+				});
+
+				var simplePortCard = E('div', { 'class': 'mw-card' }, [
+					E('div', { 'class': 'mw-card-head' }, [
+						E('h3', { 'class': 'mw-card-title' }, existingWans.length ? _('3. Physical Port Roles') : _('2. Physical Port Roles')),
+						E('button', {
+							'class': 'btn cbi-button cbi-button-positive',
+							'click': function() {
+								var list = simplePortCtrls.map(function(c) {
+									if (c.isWanUplink)
+										return { port: c.port, untagged: 'lan', tagged: [] };
+									return { port: c.port, untagged: c.sel.value, tagged: c.tagged };
+								});
+								mw.callSavePortBinds(list).then(function() {
+									ui.addNotification(null, E('p', _('Port roles saved. Click Apply Now to activate.')), 'info');
+									reload();
+								});
+							}
+						}, _('Save Port Roles'))
+					]),
+					E('p', { 'class': 'mw-subtitle', 'style': 'margin-bottom:12px' },
+						_('Keep ports as Home LAN for regular devices, or dedicate a port to an IPTV box or specific broadband line.')),
+					E('div', { 'class': 'mw-port-grid' }, simplePortCards)
+				]);
+
+				var proHintCard = E('div', { 'class': 'mw-ap-banner', 'style': 'margin-bottom:0' }, [
+					E('span', { 'style': 'font-size:13px;color:var(--mw-muted)' },
+						_('Need single-line tagged VLAN multiplexing, same-VLAN macvlan multi-dial, custom MAC spoofing, or native OpenWrt interface shortcuts?')),
+					E('button', {
+						'class': 'btn cbi-button',
+						'click': function() {
+							mw.callSaveGlobal({ ui_mode: 'pro' }).then(function() { renderAll('pro'); }, function() { renderAll('pro'); });
+						}
+					}, _('Switch to Pro Mode →'))
+				]);
+
+				rootSlot.appendChild(E('div', { 'class': 'mw-header is-tiered' }, [
+					E('div', { 'class': 'mw-header-top' }, [
+						E('div', { 'class': 'mw-header-title' }, [
+							E('div', { 'class': 'mw-eyebrow' }, _('Consumer Scene Mode · Broadband & Ports')),
+							E('h2', {}, _('Broadband Lines & Physical Ports')),
+							E('p', { 'class': 'mw-subtitle' },
+								_('Connect your fiber or Ethernet broadband lines in one click and assign simple roles to each LAN port.'))
+						]),
+						E('div', { 'class': 'mw-header-pin' }, [ mw.buildModeToggle('scene', renderAll) ])
+					]),
+					E('div', { 'class': 'mw-header-bar' }, [
+						E('div', { 'class': 'mw-actions' }, [
+							E('button', {
+								'class': 'btn cbi-button',
+								'click': function() { self.openServiceModal(null, presentPorts, defaultUplink, existingWans, reload); }
+							}, _('+ Add Broadband Line'))
+						]),
+						E('div', { 'class': 'mw-actions' }, [
+							E('button', { 'class': 'btn cbi-button cbi-button-action', 'click': doApplyAction },
+								standbyNeedsEnable ? _('Enable & Apply') : _('Apply Now'))
+						])
+					])
+				]));
+				alerts.forEach(function(a) { rootSlot.appendChild(a); });
+				rootSlot.appendChild(sceneHero);
+				if (sceneExistingWrap) rootSlot.appendChild(sceneExistingWrap);
+				rootSlot.appendChild(sceneSvcCard);
+				rootSlot.appendChild(simplePortCard);
+				rootSlot.appendChild(proHintCard);
+				return;
+			}
+
+			/* ==================== PRO MODE (CCIE / Layer 1 & 2 NOC Workbench) ==================== */
+			var proNocStrip = E('div', { 'class': 'mw-noc-strip' }, [
+				E('span', { 'class': 'mw-noc-item' }, [
+					E('span', { 'class': 'mw-led ' + (g.enabled ? 'is-up' : 'is-warn') }),
+					E('span', {}, 'ORCH'),
+					E('strong', {}, g.enabled ? 'ACTIVE' : 'STANDBY')
+				]),
+				E('span', { 'class': 'mw-noc-sep' }),
+				E('span', { 'class': 'mw-noc-item' }, [
+					E('span', {}, 'ROUTED'),
+					E('strong', {}, String(routeSvcs.length))
+				]),
+				E('span', { 'class': 'mw-noc-item' }, [
+					E('span', {}, 'BRIDGED'),
+					E('strong', {}, String(bridgeSvcs.length))
+				]),
+				E('span', { 'class': 'mw-noc-sep' }),
+				E('span', { 'class': 'mw-noc-item' }, [
+					E('span', { 'class': 'mw-led ' + (unboundCnt > 0 ? 'is-warn' : 'is-up') }),
+					E('span', {}, 'EXISTING'),
+					E('strong', {}, existingWans.length + ' (' + unboundCnt + ' ' + _('unbound') + ')')
+				]),
+				E('span', { 'class': 'mw-noc-sep' }),
+				E('span', { 'class': 'mw-noc-item' }, [
+					E('span', {}, 'SMAC'),
+					E('strong', {}, smacUsed + '/' + smacMax)
+				]),
+				E('span', { 'class': 'mw-noc-item' }, [
+					E('span', {}, 'EIF'),
+					E('strong', {}, eifUsed + '/' + eifMax)
+				]),
+				E('span', { 'class': 'mw-noc-sep' }),
+				E('span', { 'class': 'mw-noc-item' }, [
+					E('span', { 'class': 'mw-led ' + (mv.supported ? 'is-up' : '') }),
+					E('span', {}, 'MACVLAN'),
+					E('strong', {}, mv.supported ? 'HW' : 'SW')
 				])
-			])
-		].concat(alerts, mainCards));
+			]);
+
+			var proWsDefs = [
+				{ id: 'services', label: _('Uplink Services'), cnt: String(services.length) },
+				{ id: 'existing', label: _('Existing OpenWrt WANs'), cnt: String(existingWans.length) },
+				{ id: 'ports', label: _('LAN Port & VLAN Matrix'), cnt: String(presentPorts.length) }
+			];
+			var proWsBar = E('div', { 'class': 'mw-pro-ws-tabs', 'role': 'tablist' }, proWsDefs.map(function(ws) {
+				return E('button', {
+					'type': 'button',
+					'role': 'tab',
+					'class': 'mw-pro-ws-tab' + (proTab === ws.id ? ' is-active' : ''),
+					'click': function() {
+						proTab = ws.id;
+						renderAll('pro');
+					}
+				}, [
+					E('span', {}, ws.label),
+					E('span', { 'class': 'mw-pro-ws-cnt' }, ws.cnt)
+				]);
+			}));
+
+			rootSlot.appendChild(E('div', { 'class': 'mw-header is-tiered' }, [
+				E('div', { 'class': 'mw-header-top' }, [
+					E('div', { 'class': 'mw-header-title' }, [
+						E('div', { 'class': 'mw-eyebrow' }, _('Pro Mode · Layer 1 & 2 Topology Orchestrator')),
+						E('h2', {}, _('WAN Services & Port Binding Matrix')),
+						E('p', { 'class': 'mw-subtitle' },
+							_('Manage single or multiple broadband lines, compile safe bridges, VLANs, isolated ports, and macvlan stacks without conflicting with IPTV v2 or hardware multicast.'))
+					]),
+					E('div', { 'class': 'mw-header-pin' }, [ mw.buildModeToggle('pro', renderAll) ])
+				]),
+				E('div', { 'class': 'mw-header-bar' }, [
+					E('div', { 'class': 'mw-actions' }, [
+						E('button', {
+							'class': 'btn cbi-button',
+							'click': function() { self.openServiceModal(null, presentPorts, defaultUplink, existingWans, reload); }
+						}, _('Add Service')),
+						E('button', { 'class': 'btn cbi-button', 'click': function() { mw.showPreviewModal(); } }, _('Preview Topology'))
+					]),
+					E('div', { 'class': 'mw-actions' }, [
+						E('button', { 'class': 'btn cbi-button cbi-button-action', 'click': doApplyAction },
+							standbyNeedsEnable ? _('Enable & Apply') : _('Apply Now'))
+					])
+				])
+			]));
+			alerts.forEach(function(a) { rootSlot.appendChild(a); });
+			rootSlot.appendChild(proNocStrip);
+			rootSlot.appendChild(proWsBar);
+			if (proTab === 'existing') {
+				rootSlot.appendChild(existingCard || E('div', { 'class': 'mw-card' }, E('div', { 'class': 'mw-empty' }, _('No unmanaged OpenWrt WAN interfaces detected in /etc/config/network.'))));
+			} else if (proTab === 'ports') {
+				rootSlot.appendChild(bindCard);
+				rootSlot.appendChild(nativeShortcuts);
+			} else {
+				rootSlot.appendChild(svcCard);
+				rootSlot.appendChild(nativeShortcuts);
+			}
+		}
+
+		renderAll(curMode);
+		return rootSlot;
 	}
 });

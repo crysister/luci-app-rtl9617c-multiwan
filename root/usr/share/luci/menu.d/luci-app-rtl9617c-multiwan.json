@@ -1,7 +1,7 @@
 {
-	"admin/onu/multiwan": {
+	"admin/network/rtl9617c_multiwan": {
 		"title": "Multi-WAN & Services",
-		"order": 45,
+		"order": 57,
 		"action": {
 			"type": "firstchild"
 		},
@@ -9,7 +9,7 @@
 			"acl": [ "luci-app-rtl9617c-multiwan" ]
 		}
 	},
-	"admin/onu/multiwan/cockpit": {
+	"admin/network/rtl9617c_multiwan/cockpit": {
 		"title": "Acceleration Cockpit",
 		"order": 10,
 		"action": {
@@ -20,7 +20,7 @@
 			"acl": [ "luci-app-rtl9617c-multiwan" ]
 		}
 	},
-	"admin/onu/multiwan/services": {
+	"admin/network/rtl9617c_multiwan/services": {
 		"title": "Services & Port Binding",
 		"order": 20,
 		"action": {
@@ -31,7 +31,7 @@
 			"acl": [ "luci-app-rtl9617c-multiwan" ]
 		}
 	},
-	"admin/onu/multiwan/policy": {
+	"admin/network/rtl9617c_multiwan/policy": {
 		"title": "Failover & Policy Steering",
 		"order": 30,
 		"action": {
@@ -42,7 +42,7 @@
 			"acl": [ "luci-app-rtl9617c-multiwan" ]
 		}
 	},
-	"admin/onu/multiwan/settings": {
+	"admin/network/rtl9617c_multiwan/settings": {
 		"title": "Probe & Rollback",
 		"order": 40,
 		"action": {
@@ -53,12 +53,10 @@
 			"acl": [ "luci-app-rtl9617c-multiwan" ]
 		}
 	},
-	"admin/network/rtl9617c_multiwan": {
-		"title": "Multi-WAN & Services",
-		"order": 57,
+	"admin/onu/multiwan": {
 		"action": {
 			"type": "alias",
-			"path": "admin/onu/multiwan"
+			"path": "admin/network/rtl9617c_multiwan"
 		},
 		"depends": {
 			"acl": [ "luci-app-rtl9617c-multiwan" ]

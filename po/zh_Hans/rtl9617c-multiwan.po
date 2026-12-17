@@ -2166,14 +2166,14 @@ msgstr "主线路："
 msgid "Prioritizes your main broadband line until load hits the threshold (e.g. 80%), then smoothly overflows new connections onto backup lines."
 msgstr "平时优先走主宽带，当负载达到设定阈值（如 80%）时平滑将新增连接溢流至副宽带。"
 
-msgid "Pro Mode (CCIE)"
-msgstr "专业版 (CCIE)"
+msgid "Pro Mode"
+msgstr "专业版"
 
-msgid "Pro Mode (CCIE) · Optical Gateway Control Plane"
-msgstr "专业版 (CCIE) · RTL9617C 光猫业务总控台"
+msgid "Pro Mode · Optical Gateway Control Plane"
+msgstr "专业版 · RTL9617C 光猫业务总控台"
 
-msgid "Pro Mode (CCIE) · Policy Engine & Data Plane"
-msgstr "专业版 (CCIE) · 策略引擎与数据面编排"
+msgid "Pro Mode · Policy Engine & Data Plane"
+msgstr "专业版 · 策略引擎与数据面编排"
 
 msgid "Probe"
 msgstr "探测"
@@ -2265,8 +2265,8 @@ msgstr "严禁串线"
 msgid "Strict No-Leak (Block traffic if line is offline)"
 msgstr "严禁串线（断线时直接阻断，防止走错线路）"
 
-msgid "Switch to Pro Mode (CCIE) →"
-msgstr "切换到专业版 (CCIE) →"
+msgid "Switch to Pro Mode →"
+msgstr "切换到专业版 →"
 
 msgid "Switch to backup WAN smoothly (Recommended)"
 msgstr "自动平滑切到备用宽带（推荐）"
@@ -2519,3 +2519,699 @@ msgstr "WAN 设备"
 
 msgid "saved and reloading."
 msgstr "已保存并正在重载。"
+
+msgid "1. Failover Sensitivity"
+msgstr "1. 断网切换灵敏度"
+
+msgid "2. Everyday Switches"
+msgstr "2. 常用保护开关"
+
+msgid "3. Config Backup & Safe Rollback"
+msgstr "3. 配置备份与一键安全回滚"
+
+msgid "Auto-Failback to Primary WAN"
+msgstr "主线恢复后自动切回"
+
+msgid "Auto-Pilot Smart App Optimization"
+msgstr "Auto-Pilot 智能试跑优化"
+
+msgid "Auto-Pilot updated."
+msgstr "Auto-Pilot 智能优化状态已更新。"
+
+msgid "Automatically move traffic back to your primary broadband once it recovers."
+msgstr "主宽带从故障中恢复稳定后，自动将流量平滑切回主线。"
+
+msgid "Automatically trial apps across WANs and steer them to the lower-latency line."
+msgstr "自动在多条宽带间小流量试跑热门应用，并将它们引导至延迟更低的线路。"
+
+msgid "Back up or restore your Multi-WAN configuration anytime, or roll back to the automatic pre-apply snapshot to restore your original LAN ports and firewall."
+msgstr "可随时导出或导入完整多宽带配置；遇到异常时也可一键回滚至应用前的自动快照，无损恢复原始 LAN 口与防火墙设置。"
+
+msgid "Balanced (Recommended)"
+msgstr "均衡稳定（推荐）"
+
+msgid "Check every %ds · Timeout %ds · Switch after %d misses (~%ds) · Recover after %d hits"
+msgstr "每 %d 秒探测一次 · 单次超时 %d 秒 · 连续失败 %d 次切换（约 %d 秒）· 连续成功 %d 次恢复"
+
+msgid "Check every 10s and switch after 4 misses (~40s). Absorbs brief ISP hiccups on jittery lines."
+msgstr "每 10 秒探测、连续失败 4 次切换（约 40 秒）。容忍线路偶发抖动，避免频繁误切换。"
+
+msgid "Check every 3s and switch after 2 misses (~6s). Best for gaming, live streaming, and voice calls."
+msgstr "每 3 秒探测、连续失败 2 次即切（约 6 秒）。适合游戏、直播、视频会议等对断线敏感的场景。"
+
+msgid "Check every 5s and switch after 3 misses (~15s). Ideal for daily home use without false switches."
+msgstr "每 5 秒探测、连续失败 3 次切换（约 15 秒）。兼顾切换速度与抗抖动，适合日常家用。"
+
+msgid "Conservative"
+msgstr "稳健防抖"
+
+msgid "Consumer Scene Mode · Failover & Backup"
+msgstr "消费场景模式 · 容灾与备份"
+
+msgid "Custom (Pro)"
+msgstr "自定义（专业）"
+
+msgid "Custom Pro Timers"
+msgstr "自定义专业参数"
+
+msgid "Failover Sensitivity & Safe Backup"
+msgstr "断网切换灵敏度与安全备份"
+
+msgid "Failover sensitivity saved. Click Apply Now to activate."
+msgstr "切换灵敏度已保存，点击「立即应用」即可生效。"
+
+msgid "Fast Failover"
+msgstr "极速切换"
+
+msgid "Import Config"
+msgstr "导入配置"
+
+msgid "Master switch for multi-broadband load balancing, failover, and policy steering."
+msgstr "多宽带负载均衡、主备容灾及策略分流的总开关。"
+
+msgid "Multi-WAN & Service Orchestrator"
+msgstr "多宽带与业务总控开关"
+
+msgid "Need custom probe timers, optical uplink device, proxy outbound fwmark pinning, 1D-TCN self-learning knobs, or Auto-Pilot thresholds?"
+msgstr "需要自定义探测秒数、光口上行设备、代理出站 Fwmark 固定、1D-TCN 自学习开关或 Auto-Pilot 试跑阈值？"
+
+msgid "Orchestrator Enabled"
+msgstr "总控已启用"
+
+msgid "Pick how quickly traffic switches when a line drops, toggle everyday protections, or back up and roll back your network safely."
+msgstr "一键选择宽带掉线时的切换速度、开关常用保护项，或随时备份与安全回滚网络配置。"
+
+msgid "Prevent routing loops with OpenClash, PassWall, or Sing-box (skips proxy marks & Fake-IP)."
+msgstr "自动兼容 OpenClash / PassWall / Sing-box 透明代理（避让代理标记与 Fake-IP，防止路由环路）。"
+
+msgid "Pro Mode · Safety, AI Engine & Failover Tuning"
+msgstr "专业版 · 安全、自学习引擎与容灾细调"
+
+msgid "Rollback to Original Network"
+msgstr "一键回滚至原始网络"
+
+msgid "Save Sensitivity"
+msgstr "保存灵敏度"
+
+msgid "Select a sensitivity profile above, or edit custom timers in Pro Mode."
+msgstr "请先在上方选择一档灵敏度预设，或切换至专业模式微调自定义秒数。"
+
+msgid "Setting saved. Click Apply Now to activate changes."
+msgstr "设置已保存，点击「立即应用」即可生效。"
+
+msgid "Transparent Proxy Compatibility"
+msgstr "透明代理防冲突兼容"
+
+msgid "Tune active failover thresholds, hardware flow eviction, 1D-TCN self-learning, Auto-Pilot trial budgets, and snapshot recovery."
+msgstr "精细调校主备探测阈值、硬件流表驱逐、1D-TCN 拥塞预测自学习、Auto-Pilot 试跑预算与快照恢复。"
+
+msgid "~15s"
+msgstr "约 15 秒"
+
+msgid "~40s"
+msgstr "约 40 秒"
+
+msgid "~6s"
+msgstr "约 6 秒"
+
+msgid "32-bit Conntrack / Fwmark Isolation Register"
+msgstr "32-bit Conntrack / Fwmark 位段隔离寄存器"
+
+msgid "362 params (1.4 KB), CBF safety shield [0.25x–1.50x], 10% deadband, and rolling MAE circuit breaker."
+msgstr "362 参数（1.4 KB）、CBF 安全屏障 [0.25x–1.50x]、10% 防抖死区与滚动 MAE 熔断保护。"
+
+msgid "8-Stage Data-Plane Pipeline & Bitmask Isolation"
+msgstr "8 阶数据平面流水线与位段隔离"
+
+msgid "<=3 probes/min; promotes winning WAN on >15ms advantage across 2 consecutive wins (24h TTL)."
+msgstr "≤3 次/分钟轻量探测；单线连续 2 次领先 >15ms 时提升至胜出线路（24 小时 TTL）。"
+
+msgid "AI & 1D-TCN Engine"
+msgstr "自学习与 1D-TCN 引擎"
+
+msgid "AI & Self-Learning"
+msgstr "AI 自学习与试跑"
+
+msgid "Active Low-Budget Hot-/24 RTT WAN Affinity Probing"
+msgstr "热点 /24 低预算主动 RTT 线路亲和探测"
+
+msgid "All Events"
+msgstr "全部事件"
+
+msgid "Allow Binding All Physical LAN Ports Away from br-lan"
+msgstr "允许将全部物理 LAN 口移出 br-lan"
+
+msgid "Auto-Enlist Managed WANs into Firewall WAN Zone"
+msgstr "自动将托管 WAN 接口纳入防火墙 wan 区域"
+
+msgid "Auto-Pilot & /24 Affinity"
+msgstr "智能试跑与 /24 亲和"
+
+msgid "Auto-Pilot Matrix"
+msgstr "Auto-Pilot 试跑矩阵"
+
+msgid "Auto-Pilot Tuning"
+msgstr "Auto-Pilot 参数调校"
+
+msgid "Auto-Promote Clean Non-CDN /24 Subnets"
+msgstr "自动晋升纯净非 CDN /24 网段"
+
+msgid "Automatically Switch Back on Primary WAN Recovery"
+msgstr "主宽带恢复后自动切回主线"
+
+msgid "Automatically bind mwan_* interfaces into firewall wan zone on apply."
+msgstr "应用配置时自动将 mwan_* 接口加入防火墙 wan 区域。"
+
+msgid "Bans /24 promotion and shrinks TTL to 60s when a single IP serves multiple distinct root domains."
+msgstr "当同一 IP 承载多个不同根域名时，自动禁止 /24 晋升并将 TTL 缩短至 60 秒。"
+
+msgid "Bypassed"
+msgstr "已避让"
+
+msgid "Click Refresh Kernel State to load live kernel tables."
+msgstr "点击「刷新内核态」读取实时内核路由表与规则。"
+
+msgid "Computed Timers · Check every %ds (timeout %ds) · Failover after ~%ds (%d misses) · Failback after ~%ds (%d hits)"
+msgstr "实时换算耗时 · 每 %d 秒探测（超时 %d 秒）· 故障切换约 %d 秒（连续失败 %d 次）· 恢复切回约 %d 秒（连续成功 %d 次）"
+
+msgid "Control Plane & Proxy"
+msgstr "控制面与代理协同"
+
+msgid "Controls L1 DPI backfill, L2 elephant P2P promotion, and L3 1D-TCN forecasting."
+msgstr "统一控制 L1 DPI 反哺、L2 大象流 P2P 聚合提升与 L3 1D-TCN 拥塞预测。"
+
+msgid "Copy JSON"
+msgstr "复制 JSON"
+
+msgid "Copy Log"
+msgstr "复制日志"
+
+msgid "Copy Output"
+msgstr "复制输出"
+
+msgid "DPI Incremental DoH/SNI Backfill & Shared CDN IP Collision Guard"
+msgstr "DPI 增量 DoH/SNI 反哺与共享 CDN 冲突防护"
+
+msgid "Dangerous override: disables anti-lockout guard and may lock out WebUI if misconfigured."
+msgstr "高风险覆盖：关闭防失联保护，误配置可能导致无法访问 Web 管理界面。"
+
+msgid "Data-Plane & Kernel"
+msgstr "8 阶流水线与内核透视"
+
+msgid "Effective Global UCI State"
+msgstr "当前生效全局 UCI 状态"
+
+msgid "Elephant Multi-Thread Download Auto-Aggregation"
+msgstr "多线程大象流下载自动聚合"
+
+msgid "Enter a 5-tuple or domain and click Trace Packet to inspect live prerouting mark, table, and policy match."
+msgstr "输入五元组或域名并点击「追踪报文」，即时演练 prerouting 标记、路由表与命中策略。"
+
+msgid "Evaluated top-to-bottom before P2P, Auto-Pilot & Pools"
+msgstr "按自上而下顺序优先匹配（高于 P2P、Auto-Pilot 与线路池）"
+
+msgid "Event Audit Log"
+msgstr "事件审计流"
+
+msgid "Evict Failed WAN Conntrack & FE Hardware Flows"
+msgstr "假死切换时驱逐失效 WAN 的 conntrack 与 FE 硬件流"
+
+msgid "Explicit Rules"
+msgstr "显式策略表"
+
+msgid "Explicit Steering Rules"
+msgstr "显式策略分流规则"
+
+msgid "Failover / Online"
+msgstr "掉线 / 恢复"
+
+msgid "Filter rules by name, IP, domain, ISP, or target..."
+msgstr "按规则名、IP、域名、运营商或出口过滤…"
+
+msgid "Flush dead conntrack and RTL9617C FE hardware flowtable entries during fake-up failover to prevent blackholes."
+msgstr "线路假死切换时定向清理失效连接追踪与 RTL9617C FE 硬件流表，防止流量黑洞。"
+
+msgid "Highest Priority"
+msgstr "最高优先级"
+
+msgid "ISP CIDR & IP-Sets"
+msgstr "运营商路由库与集合"
+
+msgid "Idle-Time L2-Anchored Self-Supervised Fine-Tuning"
+msgstr "空闲期 L2 锚定自监督微调"
+
+msgid "Inline Packet Route Tracer"
+msgstr "内联报文路由追踪器"
+
+msgid "Live Kernel Routing & nftables Inspector"
+msgstr "实时内核路由与 nftables 透视器"
+
+msgid "Loading live kernel pipeline telemetry..."
+msgstr "正在加载实时内核流水线遥测数据…"
+
+msgid "Master control-plane switch for trackd health daemon, policy routing tables 120–149, and inet rtl9617c_mwan."
+msgstr "trackd 探测守护进程、120–149 策略路由表与 inet rtl9617c_mwan 规则表的总控开关。"
+
+msgid "NOC Failover, Overflow & Probe Audit Stream"
+msgstr "NOC 故障切换、溢出与探测审计流"
+
+msgid "No failover events recorded for this filter."
+msgstr "当前筛选条件下暂无事件记录。"
+
+msgid "No rules matched your filter."
+msgstr "没有匹配当前筛选条件的规则。"
+
+msgid "Overflow / Degraded"
+msgstr "带宽溢出 / 劣化"
+
+msgid "P2P / BT Aggregation"
+msgstr "P2P / BT 聚合"
+
+msgid "Pools & P2P Agg"
+msgstr "线路池与 P2P 聚合"
+
+msgid "Pools & Persistence"
+msgstr "线路池与会话保持"
+
+msgid "Preempt lower-priority standby links once primary WAN passes recovery threshold."
+msgstr "主线达到恢复阈值后自动抢占切回，释放备用线路。"
+
+msgid "Probe / System"
+msgstr "探测 / 系统"
+
+msgid "Promotes >=4 parallel flows & >=2 MiB into the P2P aggregation pool (Finance/Banking excluded)."
+msgstr "并发流 ≥4 且累计 ≥2 MiB 的多线程下载自动归入 P2P 聚合池（自动避开金融/网银）。"
+
+msgid "Promotes clean /24 clusters (>=3 distinct nodes in 10m) to a 6h TTL dynamic set."
+msgstr "10 分钟内同 /24 出现 ≥3 个纯净节点时自动晋升为 6 小时 TTL 动态集合。"
+
+msgid "Pure-C11 Pretrained 1D-TCN 6s Congestion Forecaster"
+msgstr "纯 C11 预训练 1D-TCN 6 秒拥塞预测器"
+
+msgid "Reserved"
+msgstr "已预留"
+
+msgid "Run hook at mangle+5, skip lower-16-bit proxy marks, TUN interfaces, and Fake-IP 198.18.0.0/15."
+msgstr "挂接在 mangle+5 优先级，自动跳过低 16 位代理标记、TUN 虚拟网卡及 Fake-IP 198.18.0.0/15。"
+
+msgid "Runs low-budget TCP handshake trials across routed WANs and automatically populates Tier-3a steering sets."
+msgstr "在各路由 WAN 上执行低预算 TCP 握手试跑，自动填充 Tier-3a 优选集合。"
+
+msgid "Runs only when 1m CPU load < 0.35 using a RAM-only ring buffer (zero flash wear)."
+msgstr "仅在 1 分钟 CPU 负载 < 0.35 时运行，全程纯内存环形缓冲（零闪存磨损）。"
+
+msgid "Sampled"
+msgstr "采样时间"
+
+msgid "Snapshot & Raw Config"
+msgstr "快照回滚与生效配置"
+
+msgid "Tables 120–149"
+msgstr "路由表 120–149"
+
+msgid "Telemetry & Matrix"
+msgstr "实时遥测与链路矩阵"
+
+msgid "Tier 1 · Explicit Policy Steering Rules (Highest Priority)"
+msgstr "Tier 1 · 显式策略分流规则（最高优先级）"
+
+msgid "Tier 2 · P2P / Multi-Thread Aggregation Synergy"
+msgstr "Tier 2 · P2P / 多线程聚合协同"
+
+msgid "Timestamp"
+msgstr "时间戳"
+
+msgid "Trace Packet"
+msgstr "追踪报文"
+
+msgid "Transparent Proxy / Fake-IP"
+msgstr "透明代理 / Fake-IP"
+
+msgid "Transparent Proxy Zero-Conflict Mode"
+msgstr "透明代理零冲突模式"
+
+msgid "active"
+msgstr "条生效"
+
+msgid "mangle+5 · Zero-Conflict Plane"
+msgstr "mangle+5 · 零冲突转发面"
+
+msgid "steered"
+msgstr "项已引导"
+
+msgid "untouched"
+msgstr "零侵入"
+
+msgid "Drag to pan · Wheel to zoom · Double-click to fit"
+msgstr "拖拽平移 · 滚轮缩放 · 双击居中自适应"
+
+msgid "Exit Fullscreen"
+msgstr "退出全屏"
+
+msgid "Fit"
+msgstr "自适应"
+
+msgid "Fullscreen"
+msgstr "全屏"
+
+msgid "Reset 1:1"
+msgstr "重置 1:1"
+
+msgid "Zoom In"
+msgstr "放大"
+
+msgid "Zoom Out"
+msgstr "缩小"
+
+msgid "%d of %d broadband lines online and sharing traffic smoothly."
+msgstr "%d / %d 条宽带均已在线，正在平稳分担家庭网络流量。"
+
+msgid "%d of %d broadband lines online — traffic automatically steered to healthy lines."
+msgstr "%d / %d 条宽带在线，已自动绕开故障线路并将流量切换至健康宽带。"
+
+msgid "Add Your Broadband Lines to Get Started"
+msgstr "添加你的宽带线路即可开始"
+
+msgid "Add your optical or Ethernet broadband lines in one place for automatic failover and speed aggregation."
+msgstr "在一处管理光纤或网口宽带，轻松开启断网自动切换与多线带宽叠加。"
+
+msgid "All Broadband Lines Healthy"
+msgstr "所有宽带运行畅通"
+
+msgid "Auto-Pilot active"
+msgstr "智能试跑运行中"
+
+msgid "Check your fiber or Ethernet uplinks, or bind an existing broadband interface below."
+msgstr "请检查光纤或网口上行连线，或在下方一键纳管系统已有宽带接口。"
+
+msgid "Current Multi-Broadband Mode"
+msgstr "当前多宽带场景"
+
+msgid "Enable hardware flow offloading in Firewall for zero-CPU speeds."
+msgstr "在防火墙中开启硬件流卸载，即可获得近零 CPU 占用的满速转发体验。"
+
+msgid "Failover Protection Active"
+msgstr "断网容灾保护生效中"
+
+msgid "Full line speed with minimal router heat and CPU load."
+msgstr "流量由芯片硬件直接转发，满速跑满宽带且路由器几乎零负载、低发热。"
+
+msgid "Handles daily browsing, streaming, and automatic backup smoothly."
+msgstr "兼顾日常追剧、游戏低延迟与断网自动接管，无需手动干预。"
+
+msgid "Hardware Acceleration"
+msgstr "芯片硬件加速"
+
+msgid "Lines Online"
+msgstr "在线宽带"
+
+msgid "Live Download"
+msgstr "实时总下载"
+
+msgid "Live Internet Speed & Ping"
+msgstr "实时网速与延迟曲线"
+
+msgid "Live Upload"
+msgstr "实时总上传"
+
+msgid "Manage Broadband"
+msgstr "管理宽带线路"
+
+msgid "Multi-Broadband Standby"
+msgstr "多宽带待机中"
+
+msgid "Need zoomable topology canvas, 8-stage kernel pipeline, live ip rules, route tracer, or 1D-TCN telemetry?"
+msgstr "需要可缩放工程拓扑画布、8 阶内核流水线、实时 ip rule 透视、报文追踪器或 1D-TCN 拥塞预测？"
+
+msgid "No Active Broadband Lines"
+msgstr "当前无在线宽带"
+
+msgid "No line drops or failover switches recorded. Your connection is steady."
+msgstr "近期未发生宽带掉线或主备切换，网络连接非常稳定。"
+
+msgid "Ready to Connect Your Existing Broadband"
+msgstr "已检测到系统现有宽带，可一键无损接入"
+
+msgid "Recent Line Health"
+msgstr "近期线路健康"
+
+msgid "Smooth & Stable"
+msgstr "运行平稳"
+
+msgid "Software Forwarding"
+msgstr "软件转发模式"
+
+msgid "Your native router internet is running normally. Enable the orchestrator to activate multi-broadband speed-up and automatic failover."
+msgstr "路由器原有宽带正常联网中；点击「启用并应用」即可开启多宽带提速与断网自动切换。"
+
+msgid "Zero-CPU ASIC Acceleration"
+msgstr "零 CPU 硬件加速已就绪"
+
+msgid "apps optimized"
+msgstr "款应用已优选"
+
+msgid "%d Broadband / Service Line(s) Ready"
+msgstr "已就绪 %d 条宽带 / 业务线路"
+
+msgid "Existing Broadband Detected"
+msgstr "已发现路由器现有宽带"
+
+msgid "Connect Your Broadband Lines"
+msgstr "接入你的宽带线路"
+
+msgid "All managed broadband lines and port assignments are active. Add another line anytime for speed-up or backup."
+msgstr "所有宽带线路与网口分工均已生效。你可随时添加第二条宽带，实现提速叠加或断网自动备用。"
+
+msgid "Your lines are configured and ready. Click Enable & Apply to turn on multi-broadband management."
+msgstr "宽带线路已配置就绪，点击「启用并应用」即可开启多宽带总控。"
+
+msgid "Bind your existing router broadband with one click (zero disconnect), or edit it directly without enabling Multi-WAN."
+msgstr "可一键零断网纳管系统已有宽带，或在不开启多宽带时直接编辑拨号参数。"
+
+msgid "Add optical fiber or Ethernet broadband lines in one place — no complex VLAN or routing setup needed."
+msgstr "在一处轻松添加光纤或网口宽带，无需手动配置复杂的 VLAN 与策略路由。"
+
+msgid "Managed Lines"
+msgstr "已接管线路"
+
+msgid "Ready to Bind"
+msgstr "待纳管宽带"
+
+msgid "Physical Ports"
+msgstr "物理网口"
+
+msgid "+ Add Broadband Line"
+msgstr "+ 添加宽带线路"
+
+msgid "Connected"
+msgstr "已连通"
+
+msgid "Waiting for IP"
+msgstr "等待获取地址"
+
+msgid "Account"
+msgstr "宽带账号"
+
+msgid "1. Existing Router Broadband (One-Click Connect)"
+msgstr "1. 系统现有宽带（一键无损接入）"
+
+msgid "Optical Fiber (pon0)"
+msgstr "光纤上行（pon0）"
+
+msgid "Ethernet Port"
+msgstr "网口上行"
+
+msgid "Native Interface"
+msgstr "原生接口"
+
+msgid "Broadband"
+msgstr "宽带上网"
+
+msgid "2. Connected Broadband & IPTV Lines"
+msgstr "2. 已接入的宽带与 IPTV 线路"
+
+msgid "1. Connected Broadband & IPTV Lines"
+msgstr "1. 已接入的宽带与 IPTV 线路"
+
+msgid "No broadband lines added yet. Bind an existing router interface above or click + Add Broadband Line."
+msgstr "暂未接入宽带线路。可在上方一键纳管现有宽带，或点击「+ 添加宽带线路」。"
+
+msgid "Home LAN (Default)"
+msgstr "家庭上网口（默认 LAN）"
+
+msgid "Pass-through:"
+msgstr "桥接透传："
+
+msgid "Dedicated to"
+msgstr "专享出口："
+
+msgid "Home LAN"
+msgstr "家庭 LAN"
+
+msgid "Dedicated"
+msgstr "专线绑定"
+
+msgid "Used as broadband uplink by"
+msgstr "已用作宽带上行口："
+
+msgid "Port Purpose"
+msgstr "网口用途"
+
+msgid "3. Physical Port Roles"
+msgstr "3. 物理网口用途分配"
+
+msgid "2. Physical Port Roles"
+msgstr "2. 物理网口用途分配"
+
+msgid "Port roles saved. Click Apply Now to activate."
+msgstr "网口用途已保存，点击「立即应用」生效。"
+
+msgid "Save Port Roles"
+msgstr "保存网口用途"
+
+msgid "Keep ports as Home LAN for regular devices, or dedicate a port to an IPTV box or specific broadband line."
+msgstr "保持默认家庭上网口供电脑/AP 使用，也可将单个网口设为 IPTV 机顶盒专用口或单线独享口。"
+
+msgid "Need single-line tagged VLAN multiplexing, same-VLAN macvlan multi-dial, custom MAC spoofing, or native OpenWrt interface shortcuts?"
+msgstr "需要单线复用 Tagged VLAN、同 VLAN macvlan 多拨、自定义 MAC 克隆或原生 OpenWrt 接口入口？"
+
+msgid "Consumer Scene Mode · Broadband & Ports"
+msgstr "场景模式 · 宽带与网口"
+
+msgid "Broadband Lines & Physical Ports"
+msgstr "宽带线路与网口用途"
+
+msgid "Connect your fiber or Ethernet broadband lines in one click and assign simple roles to each LAN port."
+msgstr "一键接入光纤或网口宽带，并用直观的下拉菜单分配每个网口的家庭用途。"
+
+msgid "unbound"
+msgstr "待纳管"
+
+msgid "Uplink Services"
+msgstr "上行业务与拨号"
+
+msgid "Existing OpenWrt WANs"
+msgstr "系统原生 WAN 接口"
+
+msgid "LAN Port & VLAN Matrix"
+msgstr "物理端口与 VLAN 矩阵"
+
+msgid "Pro Mode · Layer 1 & 2 Topology Orchestrator"
+msgstr "专业版 · L1/L2 物理端口与业务拓扑编排器"
+
+msgid "No unmanaged OpenWrt WAN interfaces detected in /etc/config/network."
+msgstr "/etc/config/network 中未检测到未纳管的原生 WAN 接口。"
+
+msgid "Your multi-broadband traffic follows this smart scenario automatically, with Auto-Pilot optimizing popular apps in the background."
+msgstr "家庭多宽带流量正按此智能场景自动分流，智能试跑也会在后台持续为常用应用优选更快线路。"
+
+msgid "Active Broadband"
+msgstr "生效宽带"
+
+msgid "Auto-Optimized Apps"
+msgstr "智能优选应用"
+
+msgid "Custom Pin Rules"
+msgstr "自定义指定规则"
+
+msgid "Failover & Safety Protection Active"
+msgstr "断网容灾与安全保护生效中"
+
+msgid "Safety Guard Ready (Standby)"
+msgstr "安全保护已就绪（待机）"
+
+msgid "Automatic broadband health monitoring, proxy loop prevention, and one-click snapshot recovery keep your home network resilient."
+msgstr "自动宽带健康巡检、透明代理防环路护栏与一键快照回滚，持续守护家庭网络不断网。"
+
+msgid "Proxy Guard On"
+msgstr "代理防冲突已开"
+
+msgid "Proxy Guard Off"
+msgstr "代理防冲突未开"
+
+msgid "Switchover Speed"
+msgstr "掉线切换速度"
+
+msgid "Auto-Recover Time"
+msgstr "恢复切回耗时"
+
+msgid "Click any node to trace causal cone · Drag to pan · Wheel to zoom"
+msgstr "点击任意节点追踪因果感受野 · 拖拽平移 · 滚轮缩放"
+
+msgid "Simulated Burst (Bufferbloat)"
+msgstr "拥塞突发波形演练（Bufferbloat）"
+
+msgid "Pretrained Base (Standby)"
+msgstr "预训练基座权重（待机）"
+
+msgid "Live Baseline"
+msgstr "实时基线"
+
+msgid "Exit Burst Sim"
+msgstr "退出演练"
+
+msgid "Simulate Burst"
+msgstr "演练拥塞波"
+
+msgid "Reset t0"
+msgstr "复位 t0"
+
+msgid "Receptive Field"
+msgstr "感受野"
+
+msgid "frames"
+msgstr "帧"
+
+msgid "Mid-Layer Tap"
+msgstr "中层切面"
+
+msgid "Forward Causal Cone"
+msgstr "前向因果锥"
+
+msgid "no past leak"
+msgstr "无未来泄露"
+
+msgid "Mean over 16 frames · trend"
+msgstr "16 帧全局均值 · 趋势特征"
+
+msgid "Peak burst"
+msgstr "峰值突发"
+
+msgid "Click to inspect causal cone"
+msgstr "点击透视因果卷积锥"
+
+msgid "Causal Influence"
+msgstr "因果传播"
+
+msgid "Causal RF"
+msgstr "因果感受野"
+
+msgid "High Congestion"
+msgstr "高度拥塞预警"
+
+msgid "Rising Load"
+msgstr "负载爬升中"
+
+msgid "Clear Headroom"
+msgstr "链路裕量充足"
+
+msgid "Stability"
+msgstr "稳定性"
+
+msgid "3-Layer CBF Safety Shield"
+msgstr "三层 CBF 控制障碍安全屏障"
+
+msgid "Anti-Flap"
+msgstr "防抖死区"
+
+msgid "Idle L2-Anchored SGD"
+msgstr "空闲 L2 锚定自监督微调"
+
+msgid "Frozen Base"
+msgstr "基座锁定"
+
+msgid "Anchor → BASE_WEIGHTS · Zero Flash Wear"
+msgstr "锚定预训练基座 · 纯内存零闪存磨损"
+
+msgid "1D-TCN Dilated Causal Convolution Path & CBF Safety Shield"
+msgstr "1D-TCN 因果空洞卷积路径与 CBF 安全屏障"

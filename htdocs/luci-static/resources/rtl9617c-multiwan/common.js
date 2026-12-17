@@ -285,13 +285,41 @@ function isRouteMode(mode) {
 	return mode === 'pppoe' || mode === 'dhcp' || mode === 'static' || mode === 'existing';
 }
 
+function ensureMenuFresh() {
+	if (!ui || !ui.menu || typeof ui.menu.load !== 'function')
+		return;
+	ui.menu.load().then(function(tree) {
+		var adm = tree && tree.children && tree.children.admin;
+		var net = adm && adm.children && adm.children.network;
+		var mwNode = net && net.children && net.children.rtl9617c_multiwan;
+		var onu = adm && adm.children && adm.children.onu;
+		var oldOnu = onu && onu.children && onu.children.multiwan;
+		var stale = !mwNode || !mwNode.children || !mwNode.children.cockpit ||
+			(oldOnu && Object.prototype.hasOwnProperty.call(oldOnu, 'title'));
+		if (!stale)
+			return;
+		var guardKey = 'rtl9617c_mwan_menu_sync_v240r3';
+		try {
+			if (window.sessionStorage && window.sessionStorage.getItem(guardKey))
+				return;
+			if (window.sessionStorage)
+				window.sessionStorage.setItem(guardKey, '1');
+		} catch (e) {}
+		if (typeof ui.menu.flushCache === 'function')
+			ui.menu.flushCache();
+		ui.menu.menu = null;
+		window.location.reload();
+	}).catch(function() {});
+}
+
 function ensureCss() {
+	ensureMenuFresh();
 	if (document.getElementById('rtl9617c-multiwan-css'))
 		return;
 	var link = document.createElement('link');
 	link.id = 'rtl9617c-multiwan-css';
 	link.rel = 'stylesheet';
-	link.href = L.resource('rtl9617c-multiwan/common.css') + '?v=20261215v240';
+	link.href = L.resource('rtl9617c-multiwan/common.css') + '?v=20261217v240r9';
 	document.head.appendChild(link);
 }
 
@@ -520,7 +548,7 @@ function buildModeToggle(curMode, onChange) {
 			'type': 'button',
 			'class': 'mw-mode-btn' + (curMode === 'pro' ? ' is-active' : ''),
 			'click': function() { pick('pro'); }
-		}, _('Pro Mode (CCIE)'))
+		}, _('Pro Mode'))
 	]);
 }
 
@@ -995,6 +1023,78 @@ function runApply(onDone) {
 	});
 }
 
+function buildCopyButton(getText, label) {
+	return E('button', {
+		'type': 'button',
+		'class': 'btn cbi-button',
+		'style': 'padding:2px 9px;font-size:11px;min-height:0;height:auto',
+		'click': function() {
+			var txt = typeof getText === 'function' ? String(getText() || '') : String(getText || '');
+			if (navigator.clipboard && navigator.clipboard.writeText) {
+				navigator.clipboard.writeText(txt).then(function() {
+					ui.addNotification(null, E('p', _('Copied to clipboard.')), 'info');
+				});
+			} else {
+				var ta = document.createElement('textarea');
+				ta.value = txt;
+				document.body.appendChild(ta);
+				ta.select();
+				try { document.execCommand('copy'); } catch (e) {}
+				document.body.removeChild(ta);
+				ui.addNotification(null, E('p', _('Copied to clipboard.')), 'info');
+			}
+		}
+	}, label || _('Copy'));
+}
+
+function buildBitmaskBar(st) {
+	var cfg = (st && st.config) || {};
+	var g = cfg.global || {};
+	var qos = (st && st.qos_synergy) || {};
+	var proxy = (st && st.proxy_compat) || {};
+	var proxyNames = (proxy.detected || []).map(function(p) { return p.name; }).join(', ');
+	return E('div', { 'class': 'mw-bitbar-wrap' }, [
+		E('div', { 'class': 'mw-bitbar-head' }, [
+			E('span', {}, _('32-bit Conntrack / Fwmark Isolation Register')),
+			E('span', { 'class': 'mw-mono', 'style': 'color:var(--mw-muted);font-weight:400' },
+				_('mangle+5 · Zero-Conflict Plane'))
+		]),
+		E('div', { 'class': 'mw-bitbar' }, [
+			E('div', { 'class': 'mw-bitseg is-qos' }, [
+				E('div', { 'class': 'mw-bitseg-bits' }, [
+					E('span', {}, 'Bits [31..24]'),
+					E('span', {}, '0xFF000000')
+				]),
+				E('div', { 'class': 'mw-bitseg-name' }, 'QoS v2 / DPI'),
+				E('div', { 'class': 'mw-bitseg-desc' },
+					qos.installed
+						? (_('Active') + ' · CoS/DPI/BT · ' + _('untouched'))
+						: (_('Reserved') + ' · CoS/DPI/BT'))
+			]),
+			E('div', { 'class': 'mw-bitseg is-mwan' }, [
+				E('div', { 'class': 'mw-bitseg-bits' }, [
+					E('span', {}, 'Bits [23..16]'),
+					E('span', {}, '0x00FF0000')
+				]),
+				E('div', { 'class': 'mw-bitseg-name' }, 'Multi-WAN Policy'),
+				E('div', { 'class': 'mw-bitseg-desc' },
+					_('Tables 120–149') + ' · ' + (g.enabled ? _('Active') : _('Standby')))
+			]),
+			E('div', { 'class': 'mw-bitseg is-proxy' }, [
+				E('div', { 'class': 'mw-bitseg-bits' }, [
+					E('span', {}, 'Bits [15..0]'),
+					E('span', {}, '0x0000FFFF')
+				]),
+				E('div', { 'class': 'mw-bitseg-name' }, _('Transparent Proxy / Fake-IP')),
+				E('div', { 'class': 'mw-bitseg-desc' },
+					(g.proxy_compat !== false ? _('Bypassed') : _('Manual')) +
+					(proxyNames ? (' · ' + proxyNames) : ' · 198.18.0.0/15') +
+					(g.proxy_outbound_mark ? (' · pin ' + g.proxy_outbound_mark) : ''))
+			])
+		])
+	]);
+}
+
 return baseclass.extend({
 	callStatus: callStatus,
 	callPreview: callPreview,
@@ -1048,6 +1148,8 @@ return baseclass.extend({
 	openImportModal: openImportModal,
 	buildToggleSwitch: buildToggleSwitch,
 	buildAutopilotCard: buildAutopilotCard,
+	buildCopyButton: buildCopyButton,
+	buildBitmaskBar: buildBitmaskBar,
 	ispLabel: ispLabel,
 	fmtBytes: fmtBytes,
 	fmtBps: fmtBps,

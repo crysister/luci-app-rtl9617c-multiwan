@@ -15,13 +15,14 @@ return view.extend({
 		return Promise.all([ mw.callStatus(), mw.callTelemetry(), mw.callAutopilotStatus() ]).then(function(triple) {
 			var st0 = triple[0] || {};
 			if (mw.getUiMode(st0) === 'pro') {
-				return mw.callLearnStatus().then(function(lrn) {
-					return [ triple[0], triple[1], lrn, triple[2] ];
-				}, function() {
-					return [ triple[0], triple[1], {}, triple[2] ];
+				return Promise.all([
+					mw.callLearnStatus().catch(function() { return {}; }),
+					mw.callProInspect().catch(function() { return null; })
+				]).then(function(extra) {
+					return [ triple[0], triple[1], extra[0], triple[2], extra[1] ];
 				});
 			}
-			return [ triple[0], triple[1], null, triple[2] ];
+			return [ triple[0], triple[1], null, triple[2], null ];
 		});
 	},
 
@@ -272,7 +273,115 @@ return view.extend({
 		]);
 	},
 
-	buildDashboard: function(st, tel, lrn, apData, state) {
+	buildInlineSimulator: function(st, state) {
+		var presentPorts = (st && st.present_ports) || ['lan1', 'lan2', 'lan3', 'lan4'];
+		var sv = state.simVals || (state.simVals = {
+			fam: 'ipv4', port: '', src_ip: '192.168.1.100', src_mac: '',
+			dst: '223.5.5.5', proto: 'tcp', dport: '443', p2p: false
+		});
+		var fFam = E('select', {}, [
+			E('option', { 'value': 'ipv4', 'selected': sv.fam !== 'ipv6' ? 'selected' : null }, 'IPv4'),
+			E('option', { 'value': 'ipv6', 'selected': sv.fam === 'ipv6' ? 'selected' : null }, 'IPv6')
+		]);
+		var fPort = E('select', {}, [
+			E('option', { 'value': '', 'selected': !sv.port ? 'selected' : null }, _('Any LAN Port'))
+		].concat(presentPorts.map(function(p) {
+			return E('option', { 'value': p, 'selected': sv.port === p ? 'selected' : null }, p);
+		})));
+		var fSrcIp = E('input', { 'type': 'text', 'value': sv.src_ip, 'placeholder': '192.168.1.100' });
+		var fDst = E('input', { 'type': 'text', 'value': sv.dst, 'placeholder': 'bilibili.com / 223.5.5.5 / 198.18.0.1' });
+		var fProto = E('select', {}, [
+			E('option', { 'value': 'tcp', 'selected': sv.proto === 'tcp' ? 'selected' : null }, 'TCP'),
+			E('option', { 'value': 'udp', 'selected': sv.proto === 'udp' ? 'selected' : null }, 'UDP'),
+			E('option', { 'value': 'icmp', 'selected': sv.proto === 'icmp' ? 'selected' : null }, 'ICMP')
+		]);
+		var fDport = E('input', { 'type': 'number', 'min': '1', 'max': '65535', 'value': String(sv.dport || '443') });
+		var fP2p = E('input', { 'type': 'checkbox', 'checked': sv.p2p ? 'checked' : null });
+		var resultSlot = E('div', { 'style': 'margin-top:10px' });
+
+		function renderSimResult(res) {
+			resultSlot.innerHTML = '';
+			if (!res) {
+				resultSlot.appendChild(E('div', { 'class': 'mw-empty', 'style': 'padding:14px' },
+					_('Enter a 5-tuple or domain and click Trace Packet to inspect live prerouting mark, table, and policy match.')));
+				return;
+			}
+			if (!res.ok) {
+				resultSlot.appendChild(E('div', { 'class': 'mw-alert is-danger' }, res.error || _('Simulation failed')));
+				return;
+			}
+			var tone = res.action === 'steer' ? 'info' : (res.action === 'reject' ? 'danger' : 'warn');
+			var headline = '';
+			if (res.action === 'steer' && res.egress) {
+				headline = _('Egress WAN:') + ' ' + (res.egress.name || res.egress.service_id) +
+					' (' + res.egress.service_id + ' · tbl ' + (res.egress.table_id || '-') +
+					' · ' + (res.egress.mark_hex || '-') + ')' +
+					(res.sticky_hit ? (' · ' + _('Session Persistence HIT') + ' (' + mw.fmtDuration(res.sticky_ttl) + ')') : '');
+			} else if (res.action === 'proxy_bypass') {
+				headline = _('Transparent Proxy Fake-IP Bypass — Handed to Proxy');
+			} else if (res.action === 'bypass') {
+				headline = _('Local / Private Bypass — Routed via Main Table');
+			} else if (res.action === 'reject') {
+				headline = _('REJECTED (Strict No-Leak / All Offline)');
+			} else {
+				headline = _('Routed via Main Routing Table Metric');
+			}
+			resultSlot.appendChild(E('div', { 'class': 'mw-alert is-' + tone }, [
+				E('strong', {}, headline),
+				res.resolved_from ? E('div', { 'class': 'mw-mono', 'style': 'margin-top:4px;font-size:11px' },
+					res.resolved_from + ' -> ' + res.dst_ip)
+					: (res.dst_domain ? E('div', { 'class': 'mw-mono', 'style': 'margin-top:4px;font-size:11px' },
+						_('Domain') + ': ' + res.dst_domain) : '')
+			]));
+			if (res.trace && res.trace.length) {
+				resultSlot.appendChild(E('ol', { 'class': 'mw-sim-trace' }, res.trace.map(function(t) {
+					return E('li', {}, t);
+				})));
+			}
+		}
+
+		function runSim() {
+			sv.fam = fFam.value;
+			sv.port = fPort.value;
+			sv.src_ip = fSrcIp.value.trim();
+			sv.dst = fDst.value.trim();
+			sv.proto = fProto.value;
+			sv.dport = fDport.value.trim() || '443';
+			sv.p2p = !!fP2p.checked;
+			resultSlot.innerHTML = '';
+			resultSlot.appendChild(E('p', { 'class': 'spinning' }, _('Simulating prerouting policy evaluation...')));
+			mw.callSimulateRoute(
+				sv.fam, sv.port, sv.src_ip, sv.src_mac, sv.dst, sv.proto, parseInt(sv.dport, 10) || 443, sv.p2p
+			).then(function(res) {
+				state.simResult = res;
+				renderSimResult(res);
+			}, function(err) {
+				state.simResult = { ok: false, error: String(err && err.message ? err.message : err) };
+				renderSimResult(state.simResult);
+			});
+		}
+
+		renderSimResult(state.simResult);
+
+		return E('div', { 'class': 'mw-card', 'style': 'margin-bottom:0' }, [
+			E('div', { 'class': 'mw-card-head' }, [
+				E('h3', { 'class': 'mw-card-title' }, _('Inline Packet Route Tracer')),
+				E('button', { 'class': 'btn cbi-button cbi-button-positive', 'click': runSim }, _('Trace Packet'))
+			]),
+			E('div', { 'class': 'mw-form-grid', 'style': 'grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:8px' }, [
+				E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Family')), fFam ]),
+				E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Ingress Port')), fPort ]),
+				E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Source IP')), fSrcIp ]),
+				E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Destination IP or Hostname')), fDst ]),
+				E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Protocol')), fProto ]),
+				E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Destination Port')), fDport ])
+			]),
+			E('label', { 'class': 'mw-check', 'style': 'font-size:12px' }, [ fP2p, _('Simulate P2P / BT Traffic') ]),
+			resultSlot
+		]);
+	},
+
+	buildDashboard: function(st, tel, lrn, apData, state, skipDetail) {
 		var self = this;
 		var cfg = (st && st.config) || {};
 		var g = cfg.global || {};
@@ -610,7 +719,7 @@ return view.extend({
 				pools: pipePools,
 				wans: pipeWans,
 				edges: pipeEdges
-			}) : E('div', { 'class': 'mw-empty' }, _('Configure at least one routed WAN service to render the steering pipeline.'))
+			}, state.topoVp) : E('div', { 'class': 'mw-empty' }, _('Configure at least one routed WAN service to render the steering pipeline.'))
 		]);
 
 		/* 4. Policy Rule Hit Leaderboard */
@@ -633,7 +742,7 @@ return view.extend({
 							});
 						}
 					}, _('Reset Counters')),
-					E('a', { 'class': 'btn cbi-button', 'href': L.url('admin/onu/multiwan/policy') }, _('Manage Rules'))
+					E('a', { 'class': 'btn cbi-button', 'href': L.url('admin/network/rtl9617c_multiwan/policy') }, _('Manage Rules'))
 				])
 			]),
 			ruleRows.length ? E('div', { 'class': 'mw-table-wrap' }, [
@@ -683,7 +792,7 @@ return view.extend({
 			E('div', { 'class': 'mw-card-head' }, [
 				E('h3', { 'class': 'mw-card-title' }, _('RTL9617C Ecosystem & Transparent Proxy Synergy')),
 				E('div', { 'class': 'mw-actions' }, [
-					E('a', { 'class': 'btn cbi-button', 'href': L.url('admin/onu/multiwan/services') }, _('Configure Services')),
+					E('a', { 'class': 'btn cbi-button', 'href': L.url('admin/network/rtl9617c_multiwan/services') }, _('Configure Services')),
 					(st.iptv_v2 && st.iptv_v2.installed) ? E('a', { 'class': 'btn cbi-button', 'href': L.url('admin/onu/iptv_v2/overview') }, _('Open IPTV v2')) : '',
 					qos.installed ? E('a', { 'class': 'btn cbi-button', 'href': L.url('admin/network/rtl9617c_qos_v2/cockpit') }, _('Open QoS v2')) : ''
 				])
@@ -851,9 +960,81 @@ return view.extend({
 					])
 				]);
 			});
+
+			/* Build interactive 1D-TCN Dilated Causal Convolution Path model when AI workspace is active */
+			var tcnGraphNode = '';
+			if (state.uiMode === 'pro' && state.proWs === 'ai') {
+				var recentHist = Array.isArray(history) ? history.slice(-16) : [];
+				var tcnGraphWans = wanList.map(function(w) {
+					var tw = tcnWans[w.id] || null;
+					var rxCap = (w.down_mbps > 0 ? w.down_mbps : 500) * 1e6;
+					var txCap = (w.up_mbps > 0 ? w.up_mbps : 100) * 1e6;
+					var minRtt = null;
+					recentHist.forEach(function(s) {
+						var sw = s && s.wans && s.wans[w.id];
+						if (sw && sw.latency_ms != null && sw.latency_ms > 0) {
+							if (minRtt == null || sw.latency_ms < minRtt) minRtt = Number(sw.latency_ms);
+						}
+					});
+					if (minRtt == null && w.ewma_latency_ms != null && w.ewma_latency_ms > 0)
+						minRtt = Number(w.ewma_latency_ms);
+					var ewma = minRtt != null ? minRtt : (Number(w.latency_ms) || 0);
+					var seq = [];
+					var padCnt = Math.max(0, 16 - recentHist.length);
+					for (var pi = 0; pi < padCnt; pi++)
+						seq.push([0, 0, 0, 0, 0]);
+					recentHist.forEach(function(s) {
+						var sw = (s && s.wans && s.wans[w.id]) || null;
+						if (!sw) {
+							seq.push([0, 0, 0, 0, 0]);
+							return;
+						}
+						var rxU = Math.min(1, Math.max(0, (Number(sw.rx_bps) || 0) / rxCap));
+						var txU = Math.min(1, Math.max(0, (Number(sw.tx_bps) || 0) / txCap));
+						var curRtt = (sw.latency_ms != null) ? Number(sw.latency_ms) : ewma;
+						var baseR = (minRtt != null && minRtt > 0) ? minRtt : curRtt;
+						var drtt = curRtt > baseR ? Math.min(1, (curRtt - baseR) / 100) : 0;
+						var jit = Math.min(1, Math.abs(curRtt - ewma) / 50);
+						ewma = ewma > 0 ? (0.7 * ewma + 0.3 * curRtt) : curRtt;
+						var loss = Math.min(1, Math.max(0, Number(sw.loss_pct != null ? sw.loss_pct : w.loss_pct) || 0) / 100);
+						seq.push([rxU, txU, drtt, jit, loss]);
+					});
+					return {
+						id: w.id,
+						name: w.name,
+						color: w.color,
+						baseWeight: w.weight || 1,
+						hasLiveTcn: !!tw,
+						risk: tw && tw.risk != null ? Number(tw.risk) : null,
+						stability: tw && tw.stability != null ? Number(tw.stability) : null,
+						factor: tw && tw.factor != null ? Number(tw.factor) : null,
+						effWeight: tw && tw.eff_weight != null ? Number(tw.eff_weight) : null,
+						seq: seq
+					};
+				});
+				var tcnGraphModel = {
+					wans: tcnGraphWans,
+					params: (tcn && tcn.params) || 362,
+					rollingMae: (tcn && tcn.rolling_mae) || 0,
+					maeTrip: 0.28,
+					breakerTripped: !!(tcn && tcn.breaker_tripped),
+					trainSteps: (tcn && tcn.train_steps) || 0,
+					samples: (tcn && tcn.samples) || 0,
+					ringCap: 512,
+					finetuneEnabled: g.learn_tcn_finetune !== false,
+					orchestratorEnabled: !!g.enabled
+				};
+				if (skipDetail) {
+					if (state.tcnVp && state.tcnVp._widget && !state.tcnVp.dragging && !state.tcnVp.fullscreen)
+						state.tcnVp._widget.update(tcnGraphModel);
+				} else {
+					tcnGraphNode = charts.renderTcnConvGraph(tcnGraphModel, state.tcnVp);
+				}
+			}
+
 			tcnStrip = E('div', { 'class': 'mw-sec-box', 'style': 'margin-bottom:14px' }, [
 				E('div', { 'class': 'mw-sec-title' }, [
-					E('span', {}, _('1D-TCN 6s Congestion Forecaster & CBF Safety Shield')),
+					E('span', {}, _('1D-TCN Dilated Causal Convolution Path & CBF Safety Shield')),
 					E('div', { 'class': 'mw-actions' }, [
 						mw.badge((tcn && tcn.params ? tcn.params : 362) + ' params · 1.4 KB', 'info'),
 						tcn && tcn.breaker_tripped
@@ -863,6 +1044,7 @@ return view.extend({
 							'MAE ' + Number(tcn.rolling_mae || 0).toFixed(3) + ' · ' + _('SGD') + ' ' + (tcn.train_steps || 0) + ' · ' + _('Samples') + ' ' + (tcn.samples || 0)) : ''
 					])
 				]),
+				tcnGraphNode,
 				tcnWanBars.length ? E('div', { 'class': 'mw-form-grid', 'style': 'margin-bottom:0' }, tcnWanBars)
 					: E('div', { 'class': 'mw-kpi-sub', 'style': 'margin:0' }, _('Pretrained 1D-TCN ready — add routed WANs and enable orchestrator to forecast per-WAN congestion.'))
 			]);
@@ -1046,7 +1228,7 @@ return view.extend({
 							});
 						}
 					}, _('Reset 1D-TCN')),
-					E('a', { 'class': 'btn cbi-button', 'href': L.url('admin/onu/multiwan/settings') }, _('Learning Settings'))
+					E('a', { 'class': 'btn cbi-button', 'href': L.url('admin/network/rtl9617c_multiwan/settings') }, _('Learning Settings'))
 				])
 			]),
 			tcnStrip,
@@ -1095,34 +1277,70 @@ return view.extend({
 
 		var apCard = mw.buildAutopilotCard(apData, st, { mode: state.uiMode || 'scene', onRefresh: refreshAll });
 
-		/* ==================== SCENE MODE COCKPIT (Consumer Flagship Visualization) ==================== */
+		/* ==================== SCENE MODE COCKPIT (Consumer Flagship Router Home) ==================== */
 		if (state.uiMode === 'scene') {
 			var onlineCnt = wanList.filter(function(w) { return w.status !== 'offline' && w.up; }).length;
 			var apSum = (apData && apData.summary) || {};
-			var sceneKpis = E('div', { 'class': 'mw-grid' }, [
-				E('div', { 'class': 'mw-kpi' }, [
-					E('div', { 'class': 'mw-kpi-label' }, _('Live Combined Throughput')),
-					E('div', { 'class': 'mw-kpi-val' }, '↓ ' + mw.fmtBps(tSum.total_rx_bps || 0)),
-					E('div', { 'class': 'mw-kpi-sub' }, '↑ ' + mw.fmtBps(tSum.total_tx_bps || 0))
-				]),
-				E('div', { 'class': 'mw-kpi' }, [
-					E('div', { 'class': 'mw-kpi-label' }, _('Broadband Lines Online')),
-					E('div', { 'class': 'mw-kpi-val' }, onlineCnt + ' / ' + wanList.length),
-					E('div', { 'class': 'mw-kpi-sub' }, g.enabled ? _('Multi-WAN Orchestrator Active') : _('Standby — Enable to Activate'))
-				]),
-				E('div', { 'class': 'mw-kpi' }, [
-					E('div', { 'class': 'mw-kpi-label' }, _('Active Scenario & Auto-Pilot')),
-					E('div', { 'class': 'mw-kpi-val', 'style': 'font-size:15px;line-height:1.45' }, mw.scenePresetLabel(g.scene_preset)),
-					E('div', { 'class': 'mw-kpi-sub' }, [
-						(g.autopilot_enabled ? (_('Auto-Pilot On') + ' (' + (apSum.classified || 0) + ' ' + _('routed') + ')') : _('Auto-Pilot Off')),
-						' · ',
-						E('a', { 'href': L.url('admin/onu/multiwan/policy'), 'style': 'color:var(--mw-accent);font-weight:600' }, _('Change Scenario →'))
+			var heroTone = 'is-warn';
+			var heroTitle = _('Multi-Broadband Standby');
+			var heroSub = _('Your native router internet is running normally. Enable the orchestrator to activate multi-broadband speed-up and automatic failover.');
+			if (g.enabled) {
+				if (wanList.length > 0 && onlineCnt === wanList.length) {
+					heroTone = 'is-good';
+					heroTitle = _('All Broadband Lines Healthy');
+					heroSub = _('%d of %d broadband lines online and sharing traffic smoothly.').format(onlineCnt, wanList.length);
+				} else if (onlineCnt > 0) {
+					heroTone = 'is-warn';
+					heroTitle = _('Failover Protection Active');
+					heroSub = _('%d of %d broadband lines online — traffic automatically steered to healthy lines.').format(onlineCnt, wanList.length);
+				} else {
+					heroTone = 'is-danger';
+					heroTitle = _('No Active Broadband Lines');
+					heroSub = _('Check your fiber or Ethernet uplinks, or bind an existing broadband interface below.');
+				}
+			}
+
+			var orbNs = 'http://www.w3.org/2000/svg';
+			var orbSvg = document.createElementNS(orbNs, 'svg');
+			orbSvg.setAttribute('viewBox', '0 0 24 24');
+			orbSvg.setAttribute('width', '24');
+			orbSvg.setAttribute('height', '24');
+			orbSvg.setAttribute('fill', 'none');
+			orbSvg.setAttribute('stroke', 'currentColor');
+			orbSvg.setAttribute('stroke-width', '2');
+			orbSvg.setAttribute('stroke-linecap', 'round');
+			orbSvg.setAttribute('stroke-linejoin', 'round');
+			var orbPath = document.createElementNS(orbNs, 'path');
+			orbPath.setAttribute('d', heroTone === 'is-good'
+				? 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-4 10.2l2.7 2.8 5.3-5.6'
+				: (heroTone === 'is-danger'
+					? 'M12 9v4m0 4h.01M10.3 3.9L1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z'
+					: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z'));
+			orbSvg.appendChild(orbPath);
+
+			var heroBanner = E('div', { 'class': 'mw-hero ' + heroTone }, [
+				E('div', { 'class': 'mw-hero-left' }, [
+					E('div', { 'class': 'mw-hero-orb' }, orbSvg),
+					E('div', { 'style': 'min-width:0' }, [
+						E('div', { 'class': 'mw-hero-title' }, heroTitle),
+						E('div', { 'class': 'mw-hero-sub' }, heroSub),
+						E('div', { 'class': 'mw-hero-pills' }, [
+							mw.badge(mw.scenePresetLabel(g.scene_preset), 'accent'),
+							mw.badge(_('Lines Online') + ' ' + onlineCnt + '/' + wanList.length, onlineCnt > 0 ? 'good' : ''),
+							mw.badge(ft.hw_offload ? _('0% CPU Offload') : _('Software'), ft.hw_offload ? 'good' : 'warn'),
+							mw.badge(g.autopilot_enabled ? _('Auto-Pilot On') : _('Auto-Pilot Off'), g.autopilot_enabled ? 'info' : '')
+						])
 					])
 				]),
-				E('div', { 'class': 'mw-kpi' }, [
-					E('div', { 'class': 'mw-kpi-label' }, _('ASIC Hardware Acceleration')),
-					E('div', { 'class': 'mw-kpi-val' }, (ft.hw_offload ? _('0% CPU Offload') : _('Software'))),
-					E('div', { 'class': 'mw-kpi-sub' }, mw.fmtCount(tSum.fe_flows_total || flows.total || 0) + ' ' + _('hardware-accelerated flows'))
+				E('div', { 'class': 'mw-hero-speeds' }, [
+					E('div', { 'class': 'mw-hero-speed' }, [
+						E('div', { 'class': 'mw-hero-speed-k' }, _('Live Download')),
+						E('div', { 'class': 'mw-hero-speed-v is-down' }, '↓ ' + mw.fmtBps(tSum.total_rx_bps || 0))
+					]),
+					E('div', { 'class': 'mw-hero-speed' }, [
+						E('div', { 'class': 'mw-hero-speed-k' }, _('Live Upload')),
+						E('div', { 'class': 'mw-hero-speed-v is-up' }, '↑ ' + mw.fmtBps(tSum.total_tx_bps || 0))
+					])
 				])
 			]);
 
@@ -1167,93 +1385,386 @@ return view.extend({
 			var unboundExisting = (st.existing_wans || []).filter(function(ew) { return !ew.bound_service_id; });
 			var wanCardsWrap = wanCardEls.length
 				? E('div', { 'class': 'mw-wan-cards' }, wanCardEls)
-				: E('div', { 'class': 'mw-card' }, E('div', { 'class': 'mw-empty' }, [
-					unboundExisting.length
-						? (_('Detected existing OpenWrt WAN interface(s):') + ' ' + unboundExisting.map(function(ew) { return ew.iface; }).join(', ') + ' — ' + _('bind them with one click (zero-drop) in WAN Services & Port Binding first.'))
-						: _('No broadband lines configured yet.'),
-					' ',
-					E('a', { 'href': L.url('admin/onu/multiwan/services'), 'style': 'font-weight:700;color:var(--mw-accent)' },
+				: E('div', { 'class': 'mw-home-cta' }, [
+					E('div', { 'style': 'flex:1 1 300px;min-width:0' }, [
+						E('div', { 'style': 'font-size:14.5px;font-weight:700;color:var(--mw-text);margin-bottom:3px' },
+							unboundExisting.length ? _('Ready to Connect Your Existing Broadband') : _('Add Your Broadband Lines to Get Started')),
+						E('div', { 'style': 'font-size:12.5px;color:var(--mw-muted);line-height:1.5' },
+							unboundExisting.length
+								? (_('Detected existing OpenWrt WAN interface(s):') + ' ' + unboundExisting.map(function(ew) { return ew.iface; }).join(', ') + ' — ' + _('bind them with one click (zero-drop) in WAN Services & Port Binding first.'))
+								: _('Add your optical or Ethernet broadband lines in one place for automatic failover and speed aggregation.'))
+					]),
+					E('a', { 'class': 'btn cbi-button cbi-button-positive', 'href': L.url('admin/network/rtl9617c_multiwan/services') },
 						unboundExisting.length ? _('Bind Existing Broadband →') : _('Add Broadband Lines →'))
-				]));
+				]);
+
+			/* Consumer clean full-width speed curve (Download / Upload / Ping only) */
+			var homeMetrics = [
+				{ id: 'rx', label: _('Download') },
+				{ id: 'tx', label: _('Upload') },
+				{ id: 'rtt', label: _('Latency') }
+			];
+			var curHomeMetric = (state.metric === 'tx' || state.metric === 'rtt') ? state.metric : 'rx';
+			var homeChartCard = E('div', { 'class': 'mw-card' }, [
+				E('div', { 'class': 'mw-card-head' }, [
+					E('h3', { 'class': 'mw-card-title' }, _('Live Internet Speed & Ping')),
+					E('div', { 'class': 'mw-chart-tabs' }, homeMetrics.map(function(tb) {
+						return E('button', {
+							'type': 'button',
+							'class': 'mw-chart-tab' + (curHomeMetric === tb.id ? ' is-active' : ''),
+							'click': function() {
+								state.metric = tb.id;
+								self.rerender(state, { liveOnly: true });
+							}
+						}, tb.label);
+					}))
+				]),
+				charts.renderTimeSeriesChart(history, wanList, curHomeMetric, { thresholdBps: ovThresholdBps })
+			]);
+
+			/* Calm 3-tile consumer home summary replacing raw engineering tables */
+			var latestEv = (trk.events && trk.events.length) ? trk.events[trk.events.length - 1] : null;
+			var homeTiles = E('div', { 'class': 'mw-home-tiles' }, [
+				E('div', { 'class': 'mw-home-tile' }, [
+					E('div', { 'class': 'mw-home-tile-k' }, _('Current Multi-Broadband Mode')),
+					E('div', { 'class': 'mw-home-tile-v' }, mw.scenePresetLabel(g.scene_preset)),
+					E('div', { 'class': 'mw-home-tile-sub' }, [
+						g.autopilot_enabled
+							? (_('Auto-Pilot active') + ' · ' + (apSum.classified || 0) + ' ' + _('apps optimized'))
+							: _('Handles daily browsing, streaming, and automatic backup smoothly.'),
+						' ',
+						E('a', { 'href': L.url('admin/network/rtl9617c_multiwan/policy'), 'style': 'color:var(--mw-accent);font-weight:600' }, _('Change Scenario →'))
+					])
+				]),
+				E('div', { 'class': 'mw-home-tile' }, [
+					E('div', { 'class': 'mw-home-tile-k' }, _('Hardware Acceleration')),
+					E('div', { 'class': 'mw-home-tile-v' }, ft.hw_offload ? _('Zero-CPU ASIC Acceleration') : _('Software Forwarding')),
+					E('div', { 'class': 'mw-home-tile-sub' },
+						mw.fmtCount(tSum.fe_flows_total || flows.total || 0) + ' ' + _('hardware-accelerated flows') + ' · ' +
+						(ft.hw_offload ? _('Full line speed with minimal router heat and CPU load.') : _('Enable hardware flow offloading in Firewall for zero-CPU speeds.')))
+				]),
+				E('div', { 'class': 'mw-home-tile' }, [
+					E('div', { 'class': 'mw-home-tile-k' }, _('Recent Line Health')),
+					E('div', { 'class': 'mw-home-tile-v' }, latestEv ? ((latestEv.service || '-') + ' · ' + (latestEv.event || '-')) : _('Smooth & Stable')),
+					E('div', { 'class': 'mw-home-tile-sub' },
+						latestEv
+							? (mw.fmtTimestamp(latestEv.ts) + (latestEv.detail ? (' · ' + latestEv.detail) : ''))
+							: _('No line drops or failover switches recorded. Your connection is steady.'))
+				])
+			]);
+
+			var sceneProHint = E('div', { 'class': 'mw-ap-banner', 'style': 'margin-bottom:0' }, [
+				E('span', { 'style': 'font-size:13px;color:var(--mw-muted)' },
+					_('Need zoomable topology canvas, 8-stage kernel pipeline, live ip rules, route tracer, or 1D-TCN telemetry?')),
+				E('button', {
+					'class': 'btn cbi-button',
+					'click': function() {
+						state.uiMode = 'pro';
+						try { window.localStorage.setItem('rtl9617c_mwan_ui_mode', 'pro'); } catch (e) {}
+						mw.callSaveGlobal({ ui_mode: 'pro' }).then(function() {}, function() {});
+						if (state.onSwitchToPro) state.onSwitchToPro();
+					}
+				}, _('Switch to Pro Mode →'))
+			]);
 
 			return {
-				live: E('div', {}, alerts.concat([ sceneKpis, wanCardsWrap, dashSplit, pipeCard ])),
-				detail: E('div', {}, [ apCard, evCard ])
+				live: E('div', {}, alerts.concat([ heroBanner, wanCardsWrap, homeChartCard ])),
+				detail: E('div', {}, [ apCard, homeTiles, sceneProHint ])
 			};
 		}
 
-		/* ==================== PRO MODE COCKPIT (CCIE / Senior NetOps) ==================== */
+		/* ==================== PRO MODE COCKPIT (CCIE / NOC Engineering Workbench) ==================== */
 		var proInsp = state.proInspect;
-		var proTabs = [
-			{ id: 'rules', label: _('ip -4/-6 rule') },
-			{ id: 'tables', label: _('Policy Tables (120–149)') },
-			{ id: 'nft', label: _('Live nftables Table') }
+		var proWs = state.proWs || 'overview';
+		var evFilter = state.evFilter || 'all';
+		var ip4Cnt = proInsp && proInsp.ip4_rules ? proInsp.ip4_rules.split('\n').filter(Boolean).length : 0;
+		var ip6Cnt = proInsp && proInsp.ip6_rules ? proInsp.ip6_rules.split('\n').filter(Boolean).length : 0;
+		var tblCnt = (proInsp && proInsp.policy_tables) ? proInsp.policy_tables.length : 0;
+		var allEvents = (trk.events || []).slice().reverse();
+		var apSumPro = (apData && apData.summary) || {};
+		var aiBadgeCnt = discList.length + (apSumPro.classified || 0);
+
+		/* High-density NOC status & telemetry strip */
+		var nocStrip = E('div', { 'class': 'mw-noc-strip' }, [
+			E('span', { 'class': 'mw-noc-item' }, [
+				E('span', { 'class': 'mw-led ' + (g.enabled ? 'is-up' : 'is-warn') }),
+				E('span', {}, 'ORCH'),
+				E('strong', {}, g.enabled ? 'ACTIVE' : 'STANDBY')
+			]),
+			E('span', { 'class': 'mw-noc-sep' }),
+			E('span', { 'class': 'mw-noc-item' }, [
+				E('span', { 'class': 'mw-led ' + (proInsp && proInsp.nft_active ? 'is-up' : '') }),
+				E('span', {}, 'NFT'),
+				E('strong', {}, proInsp ? (proInsp.nft_active ? 'inet rtl9617c_mwan' : 'IDLE') : '...')
+			]),
+			E('span', { 'class': 'mw-noc-sep' }),
+			E('span', { 'class': 'mw-noc-item' }, [
+				E('span', { 'class': 'mw-led ' + (ft.hw_offload ? 'is-up' : 'is-warn') }),
+				E('span', {}, 'FE'),
+				E('strong', {}, mw.fmtCount(hwTotal) + ' flows')
+			]),
+			E('span', { 'class': 'mw-noc-sep' }),
+			E('span', { 'class': 'mw-noc-item' }, [
+				E('span', {}, 'SMAC'),
+				E('strong', {}, smacUsed + '/' + smacMax)
+			]),
+			E('span', { 'class': 'mw-noc-item' }, [
+				E('span', {}, 'EIF'),
+				E('strong', {}, eifUsed + '/' + eifMax)
+			]),
+			E('span', { 'class': 'mw-noc-sep' }),
+			E('span', { 'class': 'mw-noc-item' }, [
+				E('span', {}, 'RULES'),
+				E('strong', {}, proInsp ? ('v4:' + ip4Cnt + ' v6:' + ip6Cnt + ' tbl:' + tblCnt) : '-')
+			]),
+			E('span', { 'class': 'mw-noc-sep' }),
+			E('span', { 'class': 'mw-noc-item' }, [
+				E('span', { 'class': 'mw-led ' + (g.proxy_compat !== false ? 'is-up' : 'is-warn') }),
+				E('span', {}, 'PROXY'),
+				E('strong', {}, g.proxy_compat !== false ? 'mangle+5' : 'OFF')
+			]),
+			E('span', { 'class': 'mw-noc-sep' }),
+			E('span', { 'class': 'mw-noc-item' }, [
+				E('span', { 'class': 'mw-led ' + (mv.supported ? 'is-up' : '') }),
+				E('span', {}, 'MACVLAN'),
+				E('strong', {}, mv.supported ? 'HW' : 'SW')
+			])
+		]);
+
+		/* Segmented 4-pane NOC sub-workspace switcher */
+		var wsDefs = [
+			{ id: 'overview', label: _('Telemetry & Matrix'), cnt: (tSum.online_wans || 0) + '/' + (tSum.total_wans || routeSvcs.length) },
+			{ id: 'kernel', label: _('Data-Plane & Kernel'), cnt: proInsp ? ('tbl ' + tblCnt) : '...' },
+			{ id: 'ai', label: _('AI & Self-Learning'), cnt: String(aiBadgeCnt) },
+			{ id: 'events', label: _('Event Audit Log'), cnt: String(allEvents.length) }
 		];
-		var proBody;
-		if (!proInsp) {
-			proBody = E('div', { 'class': 'mw-empty' }, _('Click "Inspect Live Kernel" to query real-time ip rules, policy routing tables 120–149, nftables table counters, and 8-stage packet pipeline telemetry.'));
-		} else {
-			var pipeStages = E('div', { 'class': 'mw-pipe-grid' }, (proInsp.pipeline || []).map(function(ps) {
-				return E('div', { 'class': 'mw-pipe-stage' }, [
-					E('div', { 'class': 'mw-pipe-stage-name' }, ps.label || ps.stage),
-					E('div', { 'class': 'mw-pipe-stage-val' }, mw.fmtCount(ps.packets || 0) + ' ' + _('pkts')),
-					E('div', { 'class': 'mw-pipe-stage-sub' }, mw.fmtBytes(ps.bytes || 0) + (ps.sets ? (' · ' + ps.sets + ' ' + _('sets')) : ''))
-				]);
-			}));
-			var tabBar = E('div', { 'class': 'mw-chart-tabs', 'style': 'margin-bottom:10px' }, proTabs.map(function(tb) {
-				return E('button', {
-					'type': 'button',
-					'class': 'mw-chart-tab' + (state.proTab === tb.id ? ' is-active' : ''),
-					'click': function() {
-						state.proTab = tb.id;
-						self.rerender(state);
+		var wsBar = E('div', { 'class': 'mw-pro-ws-tabs', 'role': 'tablist' }, wsDefs.map(function(ws) {
+			return E('button', {
+				'type': 'button',
+				'role': 'tab',
+				'class': 'mw-pro-ws-tab' + (proWs === ws.id ? ' is-active' : ''),
+				'click': function() {
+					state.proWs = ws.id;
+					if (ws.id === 'kernel' && !state.proInspect) {
+						mw.callProInspect().then(function(r) {
+							state.proInspect = r;
+							self.rerender(state, { forceDetail: true });
+						}, function() {
+							self.rerender(state, { forceDetail: true });
+						});
+					} else {
+						self.rerender(state, { forceDetail: true });
 					}
-				}, tb.label);
-			}));
-			var preTxt = '';
-			if (state.proTab === 'tables') {
-				preTxt = (proInsp.policy_tables || []).map(function(t) {
-					return '=== ' + t.name + ' (' + t.service_id + ' · table ' + t.table_id + ' · ' + (t.mark_hex || '-') + ') ===\n' +
-						(t.ipv4_routes || '(no ipv4 routes)') +
-						(t.ipv6_routes ? ('\n-- IPv6 --\n' + t.ipv6_routes) : '');
-				}).join('\n\n') || _('(No policy routing tables active)');
-			} else if (state.proTab === 'nft') {
-				preTxt = proInsp.nft_ruleset || _('(table inet rtl9617c_mwan not loaded)');
+				}
+			}, [
+				E('span', {}, ws.label),
+				E('span', { 'class': 'mw-pro-ws-cnt' }, ws.cnt)
+			]);
+		}));
+
+		/* Pane 2: 8-Stage Pipeline + 32-bit Register + Terminal Inspector + Inline Route Tracer */
+		function buildKernelPane() {
+			var proTabs = [
+				{ id: 'rules', label: _('ip -4/-6 rule'), cmd: '$ ip -4 rule show && ip -6 rule show' },
+				{ id: 'tables', label: _('Policy Tables (120–149)'), cmd: '$ ip route show table 120..149' },
+				{ id: 'nft', label: _('Live nftables Table'), cmd: '$ nft list table inet rtl9617c_mwan' }
+			];
+			var pipeWrap;
+			var termPane;
+			if (!proInsp) {
+				pipeWrap = E('div', { 'class': 'mw-empty' }, _('Loading live kernel pipeline telemetry...'));
+				termPane = E('div', { 'class': 'mw-empty' }, _('Click Refresh Kernel State to load live kernel tables.'));
 			} else {
-				preTxt = '=== ip -4 rule ===\n' + (proInsp.ip4_rules || '(empty)') +
-					'\n\n=== ip -6 rule ===\n' + (proInsp.ip6_rules || '(empty)');
+				pipeWrap = E('div', { 'class': 'mw-pipe-grid' }, (proInsp.pipeline || []).map(function(ps, idx) {
+					var pkts = Number(ps.packets || 0);
+					var num = (idx + 1 < 10 ? '0' : '') + (idx + 1);
+					return E('div', { 'class': 'mw-pipe-stage' + (pkts > 0 ? ' is-hot' : '') }, [
+						E('div', { 'class': 'mw-pipe-stage-top' }, [
+							E('span', { 'class': 'mw-pipe-idx' }, num),
+							E('span', { 'class': 'mw-led ' + (pkts > 0 ? 'is-up' : '') })
+						]),
+						E('div', { 'class': 'mw-pipe-stage-name' }, ps.label || ps.stage),
+						E('div', { 'class': 'mw-pipe-stage-val' }, mw.fmtCount(pkts) + ' ' + _('pkts')),
+						E('div', { 'class': 'mw-pipe-stage-sub' }, mw.fmtBytes(ps.bytes || 0) + (ps.sets ? (' · ' + ps.sets + ' ' + _('sets')) : ''))
+					]);
+				}));
+
+				var activeTabObj = proTabs[0];
+				for (var ti = 0; ti < proTabs.length; ti++) {
+					if (proTabs[ti].id === state.proTab)
+						activeTabObj = proTabs[ti];
+				}
+				var preTxt = '';
+				if (state.proTab === 'tables') {
+					preTxt = (proInsp.policy_tables || []).map(function(t) {
+						return '=== ' + t.name + ' (' + t.service_id + ' · table ' + t.table_id + ' · ' + (t.mark_hex || '-') + ') ===\n' +
+							(t.ipv4_routes || '(no ipv4 routes)') +
+							(t.ipv6_routes ? ('\n-- IPv6 --\n' + t.ipv6_routes) : '');
+					}).join('\n\n') || _('(No policy routing tables active)');
+				} else if (state.proTab === 'nft') {
+					preTxt = proInsp.nft_ruleset || _('(table inet rtl9617c_mwan not loaded)');
+				} else {
+					preTxt = '=== ip -4 rule ===\n' + (proInsp.ip4_rules || '(empty)') +
+						'\n\n=== ip -6 rule ===\n' + (proInsp.ip6_rules || '(empty)');
+				}
+
+				var tabBar = E('div', { 'class': 'mw-chart-tabs', 'style': 'margin-bottom:10px' }, proTabs.map(function(tb) {
+					return E('button', {
+						'type': 'button',
+						'class': 'mw-chart-tab' + (state.proTab === tb.id ? ' is-active' : ''),
+						'click': function() {
+							state.proTab = tb.id;
+							self.rerender(state, { forceDetail: true });
+						}
+					}, tb.label);
+				}));
+
+				termPane = E('div', { 'class': 'mw-card', 'style': 'margin-bottom:0' }, [
+					E('div', { 'class': 'mw-card-head' }, [
+						E('h3', { 'class': 'mw-card-title' }, _('Live Kernel Routing & nftables Inspector')),
+						E('div', { 'class': 'mw-actions' }, [
+							mw.badge(proInsp.nft_active ? _('nftables Active') : _('nftables Idle'), proInsp.nft_active ? 'good' : 'warn'),
+							E('button', {
+								'class': 'btn cbi-button',
+								'click': function() {
+									mw.callProInspect().then(function(r) {
+										state.proInspect = r;
+										self.rerender(state, { forceDetail: true });
+									}, function(err) {
+										ui.addNotification(null, E('p', String(err && err.message ? err.message : err)), 'error');
+									});
+								}
+							}, _('Refresh Kernel State'))
+						])
+					]),
+					tabBar,
+					E('div', { 'class': 'mw-term' }, [
+						E('div', { 'class': 'mw-term-head' }, [
+							E('span', {}, activeTabObj.cmd),
+							mw.buildCopyButton(preTxt, _('Copy Output'))
+						]),
+						E('pre', { 'class': 'mw-code' }, preTxt)
+					])
+				]);
 			}
-			proBody = E('div', {}, [
-				pipeStages,
-				tabBar,
-				E('pre', { 'class': 'mw-code', 'style': 'max-height:320px' }, preTxt)
+
+			var pipeCardPro = E('div', { 'class': 'mw-card' }, [
+				E('div', { 'class': 'mw-card-head' }, [
+					E('h3', { 'class': 'mw-card-title' }, _('8-Stage Data-Plane Pipeline & Bitmask Isolation')),
+					E('div', { 'class': 'mw-actions' }, [
+						proInsp && proInsp.updated ? E('span', { 'class': 'mw-mono', 'style': 'font-size:11px;color:var(--mw-muted)' }, _('Sampled') + ' ' + mw.fmtTimestamp(proInsp.updated)) : '',
+						E('button', {
+							'class': 'btn cbi-button cbi-button-positive',
+							'click': function() {
+								mw.callProInspect().then(function(r) {
+									state.proInspect = r;
+									self.rerender(state, { forceDetail: true });
+								});
+							}
+						}, _('Refresh Kernel State'))
+					])
+				]),
+				pipeWrap,
+				mw.buildBitmaskBar(st)
+			]);
+
+			return E('div', {}, [
+				pipeCardPro,
+				E('div', { 'class': 'mw-pro-split' }, [
+					termPane,
+					self.buildInlineSimulator(st, state)
+				])
 			]);
 		}
 
-		var proKernelCard = E('div', { 'class': 'mw-card' }, [
-			E('div', { 'class': 'mw-card-head' }, [
-				E('h3', { 'class': 'mw-card-title' }, _('CCIE Data-Plane Pipeline & Live Kernel Inspector')),
-				E('div', { 'class': 'mw-actions' }, [
-					proInsp ? mw.badge(proInsp.nft_active ? _('nftables Active') : _('nftables Idle'), proInsp.nft_active ? 'good' : 'warn') : '',
-					E('button', {
-						'class': 'btn cbi-button cbi-button-positive',
+		/* Pane 4: Filterable NOC Event Audit Log */
+		function buildEventsPane() {
+			var evFilters = [
+				{ id: 'all', label: _('All Events') + ' (' + allEvents.length + ')' },
+				{ id: 'failover', label: _('Failover / Online') },
+				{ id: 'overflow', label: _('Overflow / Degraded') },
+				{ id: 'other', label: _('Probe / System') }
+			];
+			var filteredEvs = allEvents.filter(function(ev) {
+				var k = String(ev.event || '').toLowerCase();
+				if (evFilter === 'failover') return k === 'offline' || k === 'online';
+				if (evFilter === 'overflow') return k === 'overflow' || k === 'degraded';
+				if (evFilter === 'other') return k !== 'offline' && k !== 'online' && k !== 'overflow' && k !== 'degraded';
+				return true;
+			});
+			var logText = filteredEvs.map(function(ev) {
+				return mw.fmtTimestamp(ev.ts) + '  [' + String(ev.event || '-').toUpperCase() + ']  ' + (ev.service || '-') + '  ' + (ev.detail || '');
+			}).join('\n');
+			var rows = filteredEvs.slice(0, 60).map(function(ev) {
+				var tone = ev.event === 'offline' ? 'danger' : (ev.event === 'online' ? 'good' : (ev.event === 'overflow' || ev.event === 'degraded' ? 'warn' : 'info'));
+				return E('tr', {}, [
+					E('td', { 'class': 'mw-mono' }, mw.fmtTimestamp(ev.ts)),
+					E('td', { 'class': 'mw-mono' }, ev.service || '-'),
+					E('td', {}, mw.badge(ev.event || '-', tone)),
+					E('td', { 'class': 'mw-mono', 'style': 'font-size:11.5px' }, ev.detail || '')
+				]);
+			});
+			return E('div', { 'class': 'mw-card' }, [
+				E('div', { 'class': 'mw-card-head' }, [
+					E('h3', { 'class': 'mw-card-title' }, _('NOC Failover, Overflow & Probe Audit Stream')),
+					E('div', { 'class': 'mw-actions' }, [
+						filteredEvs.length ? mw.buildCopyButton(logText, _('Copy Log')) : '',
+						E('button', {
+							'class': 'btn cbi-button',
+							'click': function() {
+								mw.callProbeNow().then(function() {
+									ui.addNotification(null, E('p', _('Triggered immediate health probe.')), 'info');
+									refreshAll();
+								});
+							}
+						}, _('Probe Now'))
+					])
+				]),
+				E('div', { 'class': 'mw-chart-tabs', 'style': 'margin-bottom:10px' }, evFilters.map(function(ef) {
+					return E('button', {
+						'type': 'button',
+						'class': 'mw-chart-tab' + (evFilter === ef.id ? ' is-active' : ''),
 						'click': function() {
-							mw.callProInspect().then(function(r) {
-								state.proInspect = r;
-								self.rerender(state);
-							}, function(err) {
-								ui.addNotification(null, E('p', String(err && err.message ? err.message : err)), 'error');
-							});
+							state.evFilter = ef.id;
+							self.rerender(state, { forceDetail: true });
 						}
-					}, proInsp ? _('Refresh Kernel State') : _('Inspect Live Kernel'))
-				])
-			]),
-			proBody
-		]);
+					}, ef.label);
+				})),
+				rows.length ? E('div', { 'class': 'mw-table-wrap', 'style': 'max-height:460px;overflow-y:auto' }, [
+					E('table', { 'class': 'mw-table' }, [
+						E('thead', {}, E('tr', {}, [
+							E('th', {}, _('Timestamp')),
+							E('th', {}, _('Service')),
+							E('th', {}, _('Event')),
+							E('th', {}, _('Detail'))
+						])),
+						E('tbody', {}, rows)
+					])
+				]) : E('div', { 'class': 'mw-empty' }, _('No failover events recorded for this filter.'))
+			]);
+		}
+
+		var liveNodes = alerts.concat([ nocStrip, kpis, wsBar ]);
+		var detailNodes;
+		if (proWs === 'kernel') {
+			detailNodes = [ buildKernelPane() ];
+		} else if (proWs === 'ai') {
+			detailNodes = [ learnCard, apCard ];
+		} else if (proWs === 'events') {
+			detailNodes = [ buildEventsPane() ];
+		} else {
+			/* overview: live chart + topology in liveSlot; WAN matrix + split leaderboard/synergy in detailSlot */
+			liveNodes.push(dashSplit, pipeCard);
+			synergyCard.appendChild(mw.buildBitmaskBar(st));
+			detailNodes = [
+				svcCard,
+				E('div', { 'class': 'mw-pro-split-eq' }, [ ruleCard, synergyCard ])
+			];
+		}
 
 		return {
-			live: E('div', {}, alerts.concat([ kpis, dashSplit, pipeCard ])),
-			detail: E('div', {}, [ proKernelCard, apCard, learnCard, ruleCard, svcCard, synergyCard, evCard ])
+			live: E('div', {}, liveNodes),
+			detail: E('div', {}, detailNodes)
 		};
 	},
 
@@ -1262,18 +1773,19 @@ return view.extend({
 		var liveOnly = !!o.liveOnly;
 		if (!state.liveSlot || !state.detailSlot)
 			return;
-		var parts = this.buildDashboard(state.status, state.telemetry, state.learn, state.autopilot, state);
+		if (liveOnly && ((state.topoVp && (state.topoVp.dragging || state.topoVp.fullscreen)) ||
+			(state.tcnVp && (state.tcnVp.dragging || state.tcnVp.fullscreen))))
+			return;
+		var ae = document.activeElement;
+		var canvasBusy = !o.forceDetail && state.tcnVp && (state.tcnVp.dragging || state.tcnVp.fullscreen);
+		var skipDetail = liveOnly || canvasBusy || (!o.forceDetail && ae && state.detailSlot.contains(ae) &&
+			(ae.tagName === 'SELECT' || ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA'));
+		var parts = this.buildDashboard(state.status, state.telemetry, state.learn, state.autopilot, state, skipDetail);
 		state.liveSlot.innerHTML = '';
 		state.liveSlot.appendChild(parts.live);
-		if (!liveOnly) {
-			/* Never wipe interactive detail cards while user is actively interacting with a control inside detailSlot */
-			var ae = document.activeElement;
-			var userBusy = !o.forceDetail && ae && state.detailSlot.contains(ae) &&
-				(ae.tagName === 'SELECT' || ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA');
-			if (!userBusy) {
-				state.detailSlot.innerHTML = '';
-				state.detailSlot.appendChild(parts.detail);
-			}
+		if (!skipDetail) {
+			state.detailSlot.innerHTML = '';
+			state.detailSlot.appendChild(parts.detail);
 		}
 	},
 
@@ -1283,24 +1795,59 @@ return view.extend({
 		var tel0 = (initial && initial[1]) || {};
 		var lrn0 = (initial && initial[2]) || null;
 		var ap0 = (initial && initial[3]) || {};
+		var insp0 = (initial && initial[4]) || null;
 		var g = (st0.config && st0.config.global) || {};
+		var initMode = mw.getUiMode(st0);
 		var state = {
 			status: st0,
 			telemetry: tel0,
 			learn: lrn0 || {},
 			learnLoaded: !!lrn0,
 			autopilot: ap0,
-			uiMode: mw.getUiMode(st0),
+			uiMode: initMode,
 			metric: 'rx',
 			learnTab: 'discover',
+			proWs: 'overview',
+			evFilter: 'all',
 			proTab: 'rules',
-			proInspect: null,
+			proInspect: insp0,
+			topoVp: {},
+			tcnVp: {},
+			simVals: null,
+			simResult: null,
 			tick: 0,
 			lastIdleFlows: (tel0.summary && tel0.summary.fe_flows_total) || 0,
 			headerSlot: E('div'),
 			liveSlot: E('div'),
 			detailSlot: E('div')
 		};
+		var rootEl = E('div', { 'class': 'rtlmw' + (initMode === 'pro' ? ' is-pro' : '') }, [
+			state.headerSlot,
+			state.liveSlot,
+			state.detailSlot
+		]);
+
+		function switchMode(nextMode) {
+			state.uiMode = nextMode;
+			rootEl.className = 'rtlmw' + (nextMode === 'pro' ? ' is-pro' : '');
+			renderHeader();
+			if (nextMode === 'pro' && (!state.learnLoaded || !state.proInspect)) {
+				Promise.all([
+					state.learnLoaded ? Promise.resolve(state.learn) : mw.callLearnStatus().catch(function() { return {}; }),
+					state.proInspect ? Promise.resolve(state.proInspect) : mw.callProInspect().catch(function() { return null; })
+				]).then(function(pair) {
+					state.learn = pair[0] || {};
+					state.learnLoaded = true;
+					if (pair[1]) state.proInspect = pair[1];
+					self.rerender(state, { forceDetail: true });
+				}, function() {
+					self.rerender(state, { forceDetail: true });
+				});
+			} else {
+				self.rerender(state, { forceDetail: true });
+			}
+		}
+		state.onSwitchToPro = function() { switchMode('pro'); };
 
 		function buildHeader() {
 			var curG = (state.status && state.status.config && state.status.config.global) || g;
@@ -1315,46 +1862,40 @@ return view.extend({
 				}
 			}, curG.enabled ? _('Disable Orchestrator') : _('Enable & Apply'));
 
-			var acts = [
-				mw.buildModeToggle(state.uiMode, function(nextMode) {
-					state.uiMode = nextMode;
-					renderHeader();
-					if (nextMode === 'pro' && !state.learnLoaded) {
-						mw.callLearnStatus().then(function(l) {
-							state.learn = l || {};
-							state.learnLoaded = true;
-							self.rerender(state, { forceDetail: true });
-						}, function() {
-							self.rerender(state, { forceDetail: true });
-						});
-					} else {
-						self.rerender(state, { forceDetail: true });
-					}
-				})
-			];
+			var modeSwitch = mw.buildModeToggle(state.uiMode, switchMode);
+			var toolActs = [];
 			if (isPro) {
-				acts.push(E('button', { 'class': 'btn cbi-button', 'click': function() { self.openSimulatorModal(state.status); } }, _('Route Simulator')));
-				acts.push(E('button', { 'class': 'btn cbi-button', 'click': function() { mw.openExportModal('full', 'json'); } }, _('Export')));
-				acts.push(E('button', { 'class': 'btn cbi-button', 'click': function() { mw.openImportModal(function() { window.location.reload(); }); } }, _('Import')));
-				acts.push(E('button', { 'class': 'btn cbi-button', 'click': function() { mw.showPreviewModal(); } }, _('Preview Topology')));
+				toolActs.push(E('button', { 'class': 'btn cbi-button', 'click': function() { self.openSimulatorModal(state.status); } }, _('Route Simulator')));
+				toolActs.push(E('button', { 'class': 'btn cbi-button', 'click': function() { mw.openExportModal('full', 'json'); } }, _('Export')));
+				toolActs.push(E('button', { 'class': 'btn cbi-button', 'click': function() { mw.openImportModal(function() { window.location.reload(); }); } }, _('Import')));
+				toolActs.push(E('button', { 'class': 'btn cbi-button', 'click': function() { mw.showPreviewModal(); } }, _('Preview Topology')));
 			} else {
-				acts.push(E('a', { 'class': 'btn cbi-button', 'href': L.url('admin/onu/multiwan/policy') }, _('Change Scenario')));
+				toolActs.push(E('a', { 'class': 'btn cbi-button', 'href': L.url('admin/network/rtl9617c_multiwan/services') }, _('Manage Broadband')));
+				toolActs.push(E('a', { 'class': 'btn cbi-button', 'href': L.url('admin/network/rtl9617c_multiwan/policy') }, _('Change Scenario')));
 			}
-			acts.push(E('button', {
-				'class': 'btn cbi-button cbi-button-action',
-				'click': function() { mw.runApply(function() { window.location.reload(); }); }
-			}, _('Apply Now')));
-			acts.push(toggleBtn);
+			var primaryActs = [
+				E('button', {
+					'class': 'btn cbi-button cbi-button-action',
+					'click': function() { mw.runApply(function() { window.location.reload(); }); }
+				}, _('Apply Now')),
+				toggleBtn
+			];
 
-			return E('div', { 'class': 'mw-header' }, [
-				E('div', {}, [
-					E('div', { 'class': 'mw-eyebrow' }, isPro ? _('Pro Mode (CCIE) · Optical Gateway Control Plane') : _('Consumer Scene Mode · Multi-Broadband Overview')),
-					E('h2', {}, isPro ? _('Multi-WAN Visual Dashboard & Hardware Cockpit') : _('Multi-Broadband Live Status & Smart Auto-Pilot')),
-					E('p', { 'class': 'mw-subtitle' }, isPro
-						? _('Real-time multi-line throughput, smart session persistence, P2P aggregation, 8-stage kernel pipeline inspector, 1D-TCN forecasting, and 0% CPU FE hardware offload.')
-						: _('Live broadband speeds, visual traffic flow, automatic app trial optimization, and zero-CPU ASIC hardware acceleration at a glance.'))
+			return E('div', { 'class': 'mw-header is-tiered' }, [
+				E('div', { 'class': 'mw-header-top' }, [
+					E('div', { 'class': 'mw-header-title' }, [
+						E('div', { 'class': 'mw-eyebrow' }, isPro ? _('Pro Mode · Optical Gateway Control Plane') : _('Consumer Scene Mode · Multi-Broadband Overview')),
+						E('h2', {}, isPro ? _('Multi-WAN Visual Dashboard & Hardware Cockpit') : _('Multi-Broadband Live Status & Smart Auto-Pilot')),
+						E('p', { 'class': 'mw-subtitle' }, isPro
+							? _('Real-time multi-line throughput, smart session persistence, P2P aggregation, 8-stage kernel pipeline inspector, 1D-TCN forecasting, and 0% CPU FE hardware offload.')
+							: _('Live broadband speeds, visual traffic flow, automatic app trial optimization, and zero-CPU ASIC hardware acceleration at a glance.'))
+					]),
+					E('div', { 'class': 'mw-header-pin' }, [ modeSwitch ])
 				]),
-				E('div', { 'class': 'mw-actions' }, acts)
+				E('div', { 'class': 'mw-header-bar' }, [
+					E('div', { 'class': 'mw-actions' }, toolActs),
+					E('div', { 'class': 'mw-actions' }, primaryActs)
+				])
 			]);
 		}
 
@@ -1409,10 +1950,6 @@ return view.extend({
 			}, function() {});
 		}, pollSec);
 
-		return E('div', { 'class': 'rtlmw' }, [
-			state.headerSlot,
-			state.liveSlot,
-			state.detailSlot
-		]);
+		return rootEl;
 	}
 });
