@@ -102,12 +102,13 @@ function build_status(u) {
 		let nif = meta.iface ? (netifd[meta.iface] || null) : null;
 		let nif6 = meta.iface6 ? (netifd[meta.iface6] || null) : null;
 		let trk = (trackd.wans && trackd.wans[s.id]) ? trackd.wans[s.id] : null;
+		let br_hw = (s.mode == 'bridge') ? hw.detect_bridge_hw_offload(fe_tel, meta) : null;
 		let accel = 'inactive';
 		if (s.enabled && cfg.global.enabled) {
 			if (s.mode == 'iptv_v2')
 				accel = 'iptv_v2';
 			else if (s.mode == 'bridge')
-				accel = 'hw_bridge';
+				accel = (br_hw && br_hw.supported) ? 'hw_bridge' : 'sw_bridge';
 			else if (meta.uses_macvlan)
 				accel = mv_hw.supported ? 'hw_nat' : 'sw_offload';
 			else if (fe_tel.flowtables.hw_offload)
@@ -134,6 +135,8 @@ function build_status(u) {
 			l3_device: meta.l3_device || '',
 			iface: meta.iface || '',
 			iface6: meta.iface6 || '',
+			bridge_iface: meta.bridge_iface || '',
+			bridge_hw: br_hw,
 			defaultroute: s.defaultroute,
 			peerdns: s.peerdns,
 			uses_policy_table: !!meta.uses_policy_table,

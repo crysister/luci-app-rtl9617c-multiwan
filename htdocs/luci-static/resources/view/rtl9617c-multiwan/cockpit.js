@@ -444,6 +444,25 @@ return view.extend({
 			alerts.push(E('div', { 'class': 'mw-alert is-warn' },
 				_('conntrack CLI is not installed; install conntrack package to enable targeted dead-flow eviction during fake-up failover.')));
 		}
+		var swBridgeSvcs = (st.services || []).filter(function(s) {
+			return s.enabled && g.enabled && s.mode === 'bridge' && s.accel === 'sw_bridge';
+		});
+		if (swBridgeSvcs.length) {
+			var missMap = {};
+			var missList = [];
+			swBridgeSvcs.forEach(function(s) {
+				((s.bridge_hw && s.bridge_hw.missing_ports) || []).forEach(function(p) {
+					if (!missMap[p]) {
+						missMap[p] = true;
+						missList.push(p);
+					}
+				});
+			});
+			alerts.push(E('div', { 'class': 'mw-alert is-warn' },
+				!ft.hw_offload
+					? _('L2 Bridge hardware offload is inactive because Firewall Hardware Flow Offloading is disabled. Enable Software + Hardware Flow Offloading in Network -> Firewall.')
+					: (_('L2 Bridge hardware offload is missing flowtable port bindings') + (missList.length ? (': ' + missList.join(', ')) : '') + '. ' + _('Click Apply Now or ensure the bridge interface is in a firewall zone with Hardware Flow Offloading enabled.'))));
+		}
 
 		/* Compute session persistence hit ratio across all sticky pools */
 		var stickyHitPkts = 0, pickPkts = 0;
@@ -515,7 +534,7 @@ return view.extend({
 				E('div', { 'class': 'mw-kpi-label' }, _('FE Hardware Offload (0% CPU)')),
 				E('div', { 'class': 'mw-kpi-val' }, String(hwTotal)),
 				E('div', { 'class': 'mw-kpi-sub' },
-					'SMAC ' + smacUsed + '/' + smacMax + ' · EIF ' + eifUsed + '/' + eifMax),
+					'SMAC ' + smacUsed + '/' + smacMax + ' · EIF ' + eifUsed + '/' + eifMax + ' · L2 ' + (flows.bridge || 0)),
 				E('div', { 'class': 'mw-kpi-sub', 'style': 'display:flex;gap:5px;flex-wrap:wrap;margin-top:6px' }, [
 					mw.badge(ft.hw_offload ? _('HW Flowtable On') : _('HW Flowtable Off'), ft.hw_offload ? 'good' : 'warn'),
 					mw.badge(mv.supported ? _('macvlan HW Ready') : _('macvlan SW Only'), mv.supported ? 'good' : 'info')
@@ -881,7 +900,14 @@ return view.extend({
 				]),
 				E('td', {}, [
 					mw.accelBadge(s.accel),
-					isRoute ? E('div', { 'class': 'mw-mono', 'style': 'color:var(--mw-muted);margin-top:3px' }, 'HW ' + (tw.hw_flows || 0)) : ''
+					isRoute
+						? E('div', { 'class': 'mw-mono', 'style': 'color:var(--mw-muted);margin-top:3px' }, 'HW ' + (tw.hw_flows || 0))
+						: (s.mode === 'bridge'
+							? E('div', { 'class': 'mw-mono', 'style': 'color:var(--mw-muted);margin-top:3px' },
+								(s.accel === 'sw_bridge' && s.bridge_hw && s.bridge_hw.missing_ports && s.bridge_hw.missing_ports.length)
+									? ('!ft: ' + s.bridge_hw.missing_ports.join(','))
+									: ('L2 ' + (flows.bridge || 0)))
+							: '')
 				]),
 				E('td', {}, isRoute ? E('button', {
 					'class': 'btn cbi-button',

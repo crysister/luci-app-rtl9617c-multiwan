@@ -1764,6 +1764,28 @@ export function compile_topology(raw_cfg, raw_env) {
 		 * fe_bridge.c:142 requires vlan_filtering=0 for mcast_hw hardware multicast offload.
 		 */
 		if (n_br > 0) {
+			if (existing_wans) {
+				let conflict_native = [];
+				for (let ifn in keys(existing_wans)) {
+					let ew = existing_wans[ifn];
+					if (!ew || ew.disabled || ew.bound_mode == 'import' || ew.bound_mode == 'bind')
+						continue;
+					if (ew.device == base_dev)
+						push(conflict_native, ifn);
+				}
+				if (length(conflict_native) > 0) {
+					push(warnings, {
+						code: 'NATIVE_WAN_SHARES_BRIDGE_UPLINK',
+						uplink_dev: phys_up,
+						vid: grp.vid,
+						device: base_dev,
+						ifaces: conflict_native,
+						message: sprintf('Unmanaged OpenWrt interface (%s) still uses %s; for pure L2 bridge mode disable or delete it in Network -> Interfaces (or Import as Managed for mixed dial + bridge)',
+							join(', ', conflict_native), base_dev)
+					});
+				}
+			}
+
 			let raw_br_name = grp.is_default_uplink
 				? sprintf('br-mw%s', grp.vid != null ? ('' + grp.vid) : '0')
 				: sprintf('br-%s-%s', substr(replace(phys_up, /[^a-zA-Z0-9]/g, ''), 0, 5), grp.vid != null ? ('' + grp.vid) : '0');
@@ -1785,9 +1807,15 @@ export function compile_topology(raw_cfg, raw_env) {
 				: sprintf('%sbr_%s_%s', MANAGED_PREFIX, dev_slug, grp.vid_key);
 			add_device(br_sec, br_opts);
 
-			/* Unmanaged bridge interface so netifd brings up the bridge even with 0 route services. */
+			/* Unmanaged bridge interface so netifd brings up the bridge even with 0 route services.
+			 * Also register it in firewall zone "wan" (when manage_firewall=1) so firewall4 resolves
+			 * its lower physical ports (pon0 + bridged LAN ports) into the hardware flowtable:
+			 * rtl_fe_port_ready() requires port->bindings > 0 on BOTH ingress and egress ports
+			 * before fe_bridge.c can install L3FE hardware bridge flows.
+			 */
+			let bri_sec = '';
 			if (n_rt != 1) {
-				let bri_sec = grp.is_default_uplink
+				bri_sec = grp.is_default_uplink
 					? sprintf('%sbri_%s', MANAGED_PREFIX, grp.vid_key)
 					: sprintf('%sbri_%s_%s', MANAGED_PREFIX, dev_slug, grp.vid_key);
 				push(interfaces, {
@@ -1796,6 +1824,17 @@ export function compile_topology(raw_cfg, raw_env) {
 					device: shared_br_name,
 					auto: '1',
 					[MANAGED_TAG]: '1'
+				});
+				push(wan_iface_names, bri_sec);
+			}
+
+			if (!is_truthy(g.manage_firewall ?? '1')) {
+				push(warnings, {
+					code: 'BRIDGE_FW_ZONE_UNMANAGED',
+					bridge: shared_br_name,
+					iface: bri_sec,
+					message: sprintf('Firewall zone auto-binding is disabled; ensure %s (or %s) is assigned to a firewall zone with Hardware Flow Offloading enabled, otherwise RTL9617C L2 bridge falls back to CPU',
+						shared_br_name, bri_sec != '' ? bri_sec : shared_br_name)
 				});
 			}
 
@@ -1813,6 +1852,7 @@ export function compile_topology(raw_cfg, raw_env) {
 					phys_uplink: phys_up,
 					vid: bs.vid,
 					device: shared_br_name,
+					bridge_iface: bri_sec,
 					uplink_dev: base_dev,
 					uses_macvlan: false,
 					accel_expected: 'hw_bridge',

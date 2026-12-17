@@ -3207,3 +3207,15 @@ msgstr ""
 
 msgid "1D-TCN Dilated Causal Convolution Path & CBF Safety Shield"
 msgstr ""
+
+msgid "SW Bridge Fallback"
+msgstr ""
+
+msgid "L2 Bridge hardware offload is inactive because Firewall Hardware Flow Offloading is disabled. Enable Software + Hardware Flow Offloading in Network -> Firewall."
+msgstr ""
+
+msgid "L2 Bridge hardware offload is missing flowtable port bindings"
+msgstr ""
+
+msgid "Click Apply Now or ensure the bridge interface is in a firewall zone with Hardware Flow Offloading enabled."
+msgstr ""

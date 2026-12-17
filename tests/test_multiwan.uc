@@ -1559,5 +1559,74 @@ assert_true('v24_disc_cidr_not_editable', disc.by_iface.wan_cidr && disc.by_ifac
 assert_true('v24_disc_legacy_ifname_not_editable', disc.by_iface.wan_legacy && disc.by_iface.wan_legacy.editable === false);
 assert_true('v24_disc_mode_b_imported_not_editable', disc.by_iface.wan_imp && disc.by_iface.wan_imp.editable === false);
 
+/* ===== 16. Pure L2 Bridge Firewall Flowtable Binding & HW Offload Detection ===== */
+/* 16.1 Pure bridge (n_rt == 0) must add mwan_bri_* to wan_iface_names so fw4 binds pon0 + lanX into HW flowtable */
+let cfg_pure_br = {
+	global: { enabled: true, uplink_dev: 'pon0', manage_firewall: true, allow_lan_lockout: false, default_pool: '' },
+	services: [
+		{ id: 'br_inet', enabled: true, name: 'PON Bridge 41', type: 'internet', mode: 'bridge', vid: '41', isolate: true },
+		{ id: 'br_raw', enabled: true, name: 'PON Raw Bridge', type: 'internet', mode: 'bridge', vid: '', isolate: true }
+	],
+	port_binds: [
+		{ port: 'lan1', untagged: 'br_inet', tagged: [] },
+		{ port: 'lan2', untagged: 'br_raw', tagged: [] },
+		{ port: 'lan3', untagged: 'lan', tagged: [] },
+		{ port: 'lan4', untagged: 'lan', tagged: [] }
+	],
+	pools: [], rules: [], ipsets: []
+};
+let res_pure_br = topo.compile_topology(cfg_pure_br, base_env);
+assert_true('pure_br_ok', res_pure_br.ok);
+assert_true('pure_br_vid41_in_wan_zone', index(res_pure_br.plan.wan_iface_names, 'mwan_bri_41') >= 0);
+assert_true('pure_br_untagged_in_wan_zone', index(res_pure_br.plan.wan_iface_names, 'mwan_bri_untagged') >= 0);
+assert_eq('pure_br_meta_bridge_iface', res_pure_br.service_meta.br_inet.bridge_iface, 'mwan_bri_41');
+assert_eq('pure_br_meta_accel_expected', res_pure_br.service_meta.br_inet.accel_expected, 'hw_bridge');
+/* Mixed IPTV pure bridge (n_rt == 0 in VID 43) also binds mwan_bri_43 to wan zone */
+assert_true('mixed_iptv_bri_in_wan_zone', index(res_mixed.plan.wan_iface_names, 'mwan_bri_43') >= 0);
+
+/* 16.2 Warnings when manage_firewall is off or native wan shares bridge uplink */
+let cfg_br_nofw = {
+	...cfg_pure_br,
+	global: { enabled: true, uplink_dev: 'pon0', manage_firewall: false, allow_lan_lockout: false, default_pool: '' }
+};
+let res_br_nofw = topo.compile_topology(cfg_br_nofw, {
+	...base_env,
+	existing_wans: {
+		wan: { iface: 'wan', proto: 'dhcp', device: 'pon0', disabled: false, bound_mode: '' }
+	}
+});
+assert_true('pure_br_warns_unmanaged_fw', has_code(res_br_nofw.warnings, 'BRIDGE_FW_ZONE_UNMANAGED'));
+assert_true('pure_br_warns_native_wan_conflict', has_code(res_br_nofw.warnings, 'NATIVE_WAN_SHARES_BRIDGE_UPLINK'));
+
+/* 16.3 detect_bridge_hw_offload runtime checks */
+let br_meta = { phys_uplink: 'pon0', uplink_dev: 'pon0.41', members: ['lan1', 'lan2.41'] };
+let fe_ok = {
+	state_raw: 'available=1 enabled=1 prepared=1 pon_attached=1 bindings=4 error=0 flows=2 bridge_flows=2',
+	flowtables: { available: true, hw_offload: true, devices: ['lan1', 'lan2', 'lan3', 'pon0'] }
+};
+let br_det_ok = hw.detect_bridge_hw_offload(fe_ok, br_meta);
+assert_true('br_hw_det_ok', br_det_ok.supported && br_det_ok.reason == 'flowtable_bound' && length(br_det_ok.missing_ports) == 0);
+
+let fe_miss_lan1 = {
+	state_raw: 'available=1 enabled=1 prepared=1 pon_attached=1 bindings=2 error=0 flows=0 bridge_flows=0',
+	flowtables: { available: true, hw_offload: true, devices: ['lan3', 'lan4', 'pon0'] }
+};
+let br_det_miss = hw.detect_bridge_hw_offload(fe_miss_lan1, br_meta);
+assert_true('br_hw_det_miss_ports', !br_det_miss.supported && br_det_miss.reason == 'ports_not_in_flowtable' && index(br_det_miss.missing_ports, 'lan1') >= 0 && index(br_det_miss.missing_ports, 'lan2') >= 0);
+
+let fe_no_ft = {
+	state_raw: 'available=1 enabled=1 prepared=1 pon_attached=1 bindings=0 error=0 flows=0 bridge_flows=0',
+	flowtables: { available: true, hw_offload: false, devices: [] }
+};
+let br_det_noft = hw.detect_bridge_hw_offload(fe_no_ft, br_meta);
+assert_true('br_hw_det_no_ft', !br_det_noft.supported && br_det_noft.reason == 'hw_flowtable_inactive');
+
+let fe_no_pon = {
+	state_raw: 'available=1 enabled=1 prepared=1 pon_attached=0 bindings=3 error=0 flows=0 bridge_flows=0',
+	flowtables: { available: true, hw_offload: true, devices: ['lan1', 'lan2', 'pon0'] }
+};
+let br_det_nopon = hw.detect_bridge_hw_offload(fe_no_pon, br_meta);
+assert_true('br_hw_det_no_pon', !br_det_nopon.supported && br_det_nopon.reason == 'pon_not_attached');
+
 print(sprintf('test_multiwan.uc: %d passed, %d failed\n', passed, failed));
 exit(failed == 0 ? 0 : 1);

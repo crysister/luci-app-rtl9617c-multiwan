@@ -3215,3 +3215,15 @@ msgstr "锚定预训练基座 · 纯内存零闪存磨损"
 
 msgid "1D-TCN Dilated Causal Convolution Path & CBF Safety Shield"
 msgstr "1D-TCN 因果空洞卷积路径与 CBF 安全屏障"
+
+msgid "SW Bridge Fallback"
+msgstr "软件桥接回退"
+
+msgid "L2 Bridge hardware offload is inactive because Firewall Hardware Flow Offloading is disabled. Enable Software + Hardware Flow Offloading in Network -> Firewall."
+msgstr "二层桥接硬件卸载未生效，因为防火墙硬件流卸载已关闭。请在「网络 → 防火墙」中开启软件与硬件流卸载。"
+
+msgid "L2 Bridge hardware offload is missing flowtable port bindings"
+msgstr "二层桥接硬件卸载缺少 flowtable 端口绑定"
+
+msgid "Click Apply Now or ensure the bridge interface is in a firewall zone with Hardware Flow Offloading enabled."
+msgstr "请点击「立即应用」，或确认该网桥接口已加入开启硬件流卸载的防火墙区域。"

@@ -364,6 +364,18 @@ function apply_isolated_ports(compiled) {
 	}
 }
 
+function apply_mcast_hw(compiled) {
+	let need_mcast = false;
+	for (let d in (compiled.plan.devices || [])) {
+		if (d.type == 'bridge' && d.igmp_snooping == '1') {
+			need_mcast = true;
+			break;
+		}
+	}
+	if (need_mcast && access('/sys/module/rtl9617c_ni/parameters/mcast_hw', 'w'))
+		writefile('/sys/module/rtl9617c_ni/parameters/mcast_hw', '1\n');
+}
+
 function list_dnsmasq_confdirs(u) {
 	let dirs = [];
 	let seen = {};
@@ -1018,6 +1030,7 @@ if (cmd == 'sync_iface') {
 	let health = hw.read_trackd_state().wans || {};
 	let netifd = boot_netifd;
 	apply_isolated_ports(compiled);
+	apply_mcast_hw(compiled);
 	sync_existing_wan_tables(compiled, netifd);
 	apply_ip_rules(compiled, netifd);
 	sync_main_default_routes(compiled, netifd, health);
@@ -1174,6 +1187,7 @@ if (cmd == 'apply') {
 	let rules = apply_ip_rules(compiled, netifd);
 	sync_main_default_routes(compiled, netifd, health);
 	apply_isolated_ports(compiled);
+	apply_mcast_hw(compiled);
 
 	print(sprintf('%J\n', {
 		ok: nft_res.ok,

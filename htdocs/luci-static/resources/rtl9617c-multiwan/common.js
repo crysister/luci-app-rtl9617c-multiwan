@@ -436,6 +436,8 @@ function accelBadge(accel) {
 		return badge(_('HW NAT Offload'), 'good');
 	case 'hw_bridge':
 		return badge(_('HW Bridge Learning'), 'good');
+	case 'sw_bridge':
+		return badge(_('SW Bridge Fallback'), 'warn');
 	case 'iptv_v2':
 		return badge(_('IPTV v2 Managed'), 'info');
 	case 'sw_offload':

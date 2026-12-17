@@ -345,6 +345,85 @@ export function detect_macvlan_hw_offload(fe_tel, compiled) {
 	return { supported: false, reason: 'kernel_patch_not_detected' };
 }
 
+/**
+ * Verify whether a bridge service meets all RTL9617C L3FE hardware bridge learning prerequisites:
+ *   1. Hardware flowtable (flags offload) is active in firewall4;
+ *   2. FE engine is enabled (and pon_attached=1 when pon0 is involved);
+ *   3. BOTH uplink and downstream physical ports are enlisted in the hardware flowtable
+ *      (rtl_fe_port_ready() checks port->bindings > 0 on both input and output ports).
+ */
+export function detect_bridge_hw_offload(fe_tel, meta) {
+	let req_ports = [];
+	let seen = {};
+	function add_phys(dev) {
+		if (!dev || dev == '')
+			return;
+		let phys = replace(trim('' + dev), /(\.[0-9]+)+$/, '');
+		if (phys != '' && !exists(seen, phys)) {
+			seen[phys] = true;
+			push(req_ports, phys);
+		}
+	}
+
+	if (meta) {
+		add_phys(meta.phys_uplink || meta.uplink_dev);
+		for (let m in (meta.members || []))
+			add_phys(m);
+	}
+
+	let ft = fe_tel ? fe_tel.flowtables : null;
+	if (!ft || !ft.hw_offload) {
+		return {
+			supported: false,
+			reason: 'hw_flowtable_inactive',
+			required_ports: req_ports,
+			missing_ports: req_ports
+		};
+	}
+
+	let st_raw = fe_tel ? (fe_tel.state_raw || '') : '';
+	if (st_raw != '') {
+		if (match(st_raw, /(^|[ \t])enabled=0([ \t]|$)/)) {
+			return {
+				supported: false,
+				reason: 'fe_disabled',
+				required_ports: req_ports,
+				missing_ports: req_ports
+			};
+		}
+		if (index(req_ports, 'pon0') >= 0 && match(st_raw, /(^|[ \t])pon_attached=0([ \t]|$)/)) {
+			return {
+				supported: false,
+				reason: 'pon_not_attached',
+				required_ports: req_ports,
+				missing_ports: ['pon0']
+			};
+		}
+	}
+
+	let ft_devs = ft.devices || [];
+	let missing = [];
+	for (let p in req_ports) {
+		if (index(ft_devs, p) < 0)
+			push(missing, p);
+	}
+	if (length(missing) > 0) {
+		return {
+			supported: false,
+			reason: 'ports_not_in_flowtable',
+			required_ports: req_ports,
+			missing_ports: missing
+		};
+	}
+
+	return {
+		supported: true,
+		reason: 'flowtable_bound',
+		required_ports: req_ports,
+		missing_ports: []
+	};
+}
+
 export function read_trackd_state() {
 	let raw = readfile(topo.TRACKD_STATE_PATH);
 	if (!raw || trim(raw) == '')
