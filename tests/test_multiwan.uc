@@ -1628,5 +1628,14 @@ let fe_no_pon = {
 let br_det_nopon = hw.detect_bridge_hw_offload(fe_no_pon, br_meta);
 assert_true('br_hw_det_no_pon', !br_det_nopon.supported && br_det_nopon.reason == 'pon_not_attached');
 
+/* OpenWrt default dnsmasq (no-nftset) vs dnsmasq-full (nftset) detection & safe degrade */
+assert_true('dm_nftset_full', catalog.parse_dnsmasq_nftset_support('Dnsmasq version 2.91\nCompile time options: IPv6 GNU-getopt UBus DHCP no-ipset nftset auth DNSSEC\n'));
+assert_true('dm_nftset_basic', !catalog.parse_dnsmasq_nftset_support('Dnsmasq version 2.91\nCompile time options: IPv6 GNU-getopt UBus DHCP no-ipset no-nftset no-auth\n'));
+assert_true('dm_nftset_empty', !catalog.parse_dnsmasq_nftset_support(''));
+let dm_no_nftset = catalog.render_dnsmasq_nftset_conf(c_v21, cfg_v21, fallback_cat, sd_online, { wan1: { status: 'online' }, wan2: { status: 'online' } }, null, { nftset_supported: false });
+assert_true('dm_no_nftset_skipped', dm_no_nftset.nftset_skipped === true && dm_no_nftset.nftset_lines == 0 && index(dm_no_nftset.conf, 'nftset=') < 0);
+assert_true('dm_no_nftset_keeps_split_dns', dm_no_nftset.server_lines > 0 && dm_no_nftset.has_entries === true && index(dm_no_nftset.conf, 'server=/') >= 0);
+assert_true('dm_no_nftset_warning', length(dm_no_nftset.warning) > 0 && index(dm_no_nftset.warning, 'dnsmasq-full') >= 0);
+
 print(sprintf('test_multiwan.uc: %d passed, %d failed\n', passed, failed));
 exit(failed == 0 ? 0 : 1);

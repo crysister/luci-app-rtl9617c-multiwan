@@ -648,14 +648,35 @@ export function resolve_wan_split_dns(compiled, netifd, health_map) {
 }
 
 /**
+ * Parse `dnsmasq --version` output to determine whether `nftset` support is compiled in.
+ * Vanilla OpenWrt ships basic `dnsmasq` (`no-nftset`), while `dnsmasq-full` ships `nftset`.
+ */
+export function parse_dnsmasq_nftset_support(version_text) {
+	if (type(version_text) != 'string' || version_text == '')
+		return false;
+	for (let line in split(version_text, '\n')) {
+		if (index(line, 'Compile time options:') < 0)
+			continue;
+		let opts = split(trim(line), /\s+/);
+		if (index(opts, 'nftset') >= 0)
+			return true;
+		if (index(opts, 'no-nftset') >= 0)
+			return false;
+	}
+	return false;
+}
+
+/**
  * Pure renderer for `90-rtl9617c-multiwan.conf` (dnsmasq 2.93 --conf-dir drop-in).
  * Emits:
  *   1. `nftset=/d1/d2/.../4#inet#rtl9617c_mwan#mwan_dom_<rid>_v4,...` (chunked <= 20 domains/line)
+ *      when `opts.nftset_supported !== false` (skipped gracefully on OpenWrt basic `dnsmasq`).
  *   2. Per-WAN Split DNS `server=/d1/d2/.../<wan_dns_ip>` for single-WAN rules with split_dns=true
  *      when that target WAN is online, plus returns exact `output_pins` for nft `chain output`.
  */
-export function render_dnsmasq_nftset_conf(compiled, raw_cfg, catalog, split_dns_info, health_map, autopilot_vrules) {
+export function render_dnsmasq_nftset_conf(compiled, raw_cfg, catalog, split_dns_info, health_map, autopilot_vrules, opts) {
 	let g = (raw_cfg && raw_cfg.global) ? raw_cfg.global : {};
+	let allow_nftset = !(opts && opts.nftset_supported === false);
 	let res = {
 		conf: '',
 		has_entries: false,
@@ -664,6 +685,8 @@ export function render_dnsmasq_nftset_conf(compiled, raw_cfg, catalog, split_dns
 		output_pins: [],
 		total_domains: 0,
 		nftset_lines: 0,
+		nftset_skipped: false,
+		warning: '',
 		server_lines: 0
 	};
 
@@ -823,13 +846,18 @@ export function render_dnsmasq_nftset_conf(compiled, raw_cfg, catalog, split_dns
 	];
 
 	const CHUNK = 20;
-	for (let spec in sort(keys(groups))) {
-		let dlist = groups[spec];
-		for (let i = 0; i < length(dlist); i += CHUNK) {
-			let sl = slice(dlist, i, i + CHUNK);
-			push(lines, sprintf('nftset=/%s/%s', join('/', sl), spec));
-			res.nftset_lines++;
+	if (allow_nftset) {
+		for (let spec in sort(keys(groups))) {
+			let dlist = groups[spec];
+			for (let i = 0; i < length(dlist); i += CHUNK) {
+				let sl = slice(dlist, i, i + CHUNK);
+				push(lines, sprintf('nftset=/%s/%s', join('/', sl), spec));
+				res.nftset_lines++;
+			}
 		}
+	} else {
+		res.nftset_skipped = true;
+		res.warning = 'dnsmasq lacks nftset support (OpenWrt default dnsmasq); skipped nftset= rules to keep DNS working. Install dnsmasq-full for domain/app policy steering.';
 	}
 
 	let server_ips = sort(keys(server_by_ip));
@@ -845,7 +873,7 @@ export function render_dnsmasq_nftset_conf(compiled, raw_cfg, catalog, split_dns
 		}
 	}
 
-	res.has_entries = true;
-	res.conf = join('\n', lines) + '\n';
+	res.has_entries = (res.nftset_lines > 0 || res.server_lines > 0);
+	res.conf = res.has_entries ? (join('\n', lines) + '\n') : '';
 	return res;
 }

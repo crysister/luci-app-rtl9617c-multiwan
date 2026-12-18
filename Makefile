@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-rtl9617c-multiwan
 PKG_VERSION:=2.4.0
-PKG_RELEASE:=4
+PKG_RELEASE:=5
 PKG_LICENSE:=GPL-2.0-or-later
 PKG_BUILD_DEPENDS:=luci-base/host
 
@@ -47,10 +47,15 @@ endef
 define Package/luci-i18n-rtl9617c-multiwan-zh-cn
   SECTION:=luci
   CATEGORY:=LuCI
-  SUBMENU:=3. Applications
-  TITLE:=Translation for luci-app-rtl9617c-multiwan - 中文 (Chinese)
+  TITLE:=luci-app-rtl9617c-multiwan - zh-cn translation
+  HIDDEN:=1
+  DEFAULT:=LUCI_LANG_zh_Hans||(ALL&&m)
+  DEPENDS:=luci-app-rtl9617c-multiwan
   PKGARCH:=all
-  DEPENDS:=+luci-app-rtl9617c-multiwan
+endef
+
+define Package/luci-i18n-rtl9617c-multiwan-zh-cn/description
+  Translation for luci-app-rtl9617c-multiwan - 简体中文 (Simplified Chinese)
 endef
 
 define Build/Prepare
@@ -126,16 +131,19 @@ endef
 
 define Package/luci-app-rtl9617c-multiwan/prerm
 #!/bin/sh
-[ -n "$${IPKG_INSTROOT}" ] || {
+if [ -z "$${IPKG_INSTROOT}" ] && [ "$${PKG_UPGRADE}" != 1 ]; then
 	[ -x /etc/init.d/rtl9617c-multiwan ] && /etc/init.d/rtl9617c-multiwan stop 2>/dev/null || true
 	[ -x /usr/libexec/rtl9617c-multiwan-apply ] && /usr/libexec/rtl9617c-multiwan-apply cleanup >/dev/null 2>&1 || true
 	rm -rf /tmp/luci-modulecache /tmp/luci-indexcache.* 2>/dev/null || true
 	/etc/init.d/rpcd reload 2>/dev/null || true
-}
+fi
 exit 0
 endef
 
 define Package/luci-i18n-rtl9617c-multiwan-zh-cn/install
+	$(INSTALL_DIR) $(1)/etc/uci-defaults
+	echo "uci set luci.languages.zh_cn='简体中文 (Simplified Chinese)'; uci commit luci" \
+		> $(1)/etc/uci-defaults/luci-i18n-rtl9617c-multiwan-zh-cn
 	$(INSTALL_DIR) $(1)/usr/lib/lua/luci/i18n
 	$(STAGING_DIR_HOSTPKG)/bin/po2lmo ./po/zh_Hans/rtl9617c-multiwan.po \
 		$(1)/usr/lib/lua/luci/i18n/rtl9617c-multiwan.zh-cn.lmo

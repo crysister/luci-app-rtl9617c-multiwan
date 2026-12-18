@@ -412,10 +412,27 @@ function list_dnsmasq_confdirs(u) {
 	return dirs;
 }
 
+let _dnsmasq_nftset_cache = null;
+function probe_dnsmasq_nftset() {
+	if (_dnsmasq_nftset_cache != null)
+		return _dnsmasq_nftset_cache;
+	let bin = access('/usr/sbin/dnsmasq', 'x') ? '/usr/sbin/dnsmasq'
+		: (access('/sbin/dnsmasq', 'x') ? '/sbin/dnsmasq' : null);
+	if (!bin) {
+		_dnsmasq_nftset_cache = false;
+		return false;
+	}
+	let out = read_cmd(bin + ' --version 2>&1');
+	_dnsmasq_nftset_cache = catalog_mod.parse_dnsmasq_nftset_support(out);
+	return _dnsmasq_nftset_cache;
+}
+
 function write_dnsmasq_conf(u, dm) {
 	let dirs = list_dnsmasq_confdirs(u);
 	let changed = false;
 	let written_paths = [];
+	if (dm && dm.nftset_skipped && dm.warning)
+		run_quiet('logger -t rtl9617c-multiwan -p daemon.warn ' + shell_quote(dm.warning));
 	for (let dir in dirs) {
 		let path = dir + '/' + catalog_mod.DNSMASQ_CONF_FILENAME;
 		if (dm && dm.has_entries) {
@@ -438,6 +455,9 @@ function write_dnsmasq_conf(u, dm) {
 		paths: written_paths,
 		total_domains: dm ? dm.total_domains : 0,
 		nftset_lines: dm ? dm.nftset_lines : 0,
+		nftset_supported: probe_dnsmasq_nftset(),
+		nftset_skipped: !!(dm && dm.nftset_skipped),
+		warning: dm ? (dm.warning || '') : '',
 		server_lines: dm ? dm.server_lines : 0,
 		split_dns_rules: dm ? dm.split_dns_rules : []
 	};
@@ -946,7 +966,11 @@ if (cmd == 'preview') {
 	let app_cat = catalog_mod.load_app_catalog();
 	let sd_info = catalog_mod.resolve_wan_split_dns(compiled, netifd, health);
 	let ap_vrules = load_ap_vrules(cfg, health);
-	let dm = catalog_mod.render_dnsmasq_nftset_conf(compiled, cfg, app_cat, sd_info, health, ap_vrules);
+	let dm = catalog_mod.render_dnsmasq_nftset_conf(compiled, cfg, app_cat, sd_info, health, ap_vrules, {
+		nftset_supported: probe_dnsmasq_nftset()
+	});
+	if (dm.warning)
+		push(compiled.warnings, dm.warning);
 	let nft_text = nft.render_nft_ruleset(compiled, cfg, health, {
 		hot_reload: false,
 		pool_runtimes: prt,
@@ -1009,7 +1033,9 @@ if (cmd == 'reload_rules') {
 	let app_cat = catalog_mod.load_app_catalog();
 	let sd_info = catalog_mod.resolve_wan_split_dns(compiled, netifd, health);
 	let ap_vrules = load_ap_vrules(cfg, health);
-	let dm = catalog_mod.render_dnsmasq_nftset_conf(compiled, cfg, app_cat, sd_info, health, ap_vrules);
+	let dm = catalog_mod.render_dnsmasq_nftset_conf(compiled, cfg, app_cat, sd_info, health, ap_vrules, {
+		nftset_supported: probe_dnsmasq_nftset()
+	});
 	let nft_res = apply_nft_ruleset(compiled, cfg, health, true, prt, {
 		catalog: app_cat,
 		split_dns_pins: dm.output_pins,
@@ -1175,7 +1201,11 @@ if (cmd == 'apply') {
 	let app_cat = catalog_mod.load_app_catalog();
 	let sd_info = catalog_mod.resolve_wan_split_dns(compiled, netifd, health);
 	let ap_vrules = load_ap_vrules(cfg, health);
-	let dm = catalog_mod.render_dnsmasq_nftset_conf(compiled, cfg, app_cat, sd_info, health, ap_vrules);
+	let dm = catalog_mod.render_dnsmasq_nftset_conf(compiled, cfg, app_cat, sd_info, health, ap_vrules, {
+		nftset_supported: probe_dnsmasq_nftset()
+	});
+	if (dm.warning)
+		push(compiled.warnings, dm.warning);
 	let nft_res = apply_nft_ruleset(compiled, cfg, health, true, prt, {
 		catalog: app_cat,
 		split_dns_pins: dm.output_pins,
