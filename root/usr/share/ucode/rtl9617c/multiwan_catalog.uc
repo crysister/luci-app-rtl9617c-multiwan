@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Application signature catalog (378 apps via qos-v2 + built-in fallback),
+// Application signature catalog (reuses QoS v2 custom/built-in catalog + compact fallback),
 // dnsmasq 2.93 nftset + per-WAN Split DNS renderer, and China ISP CIDR database manager.
 'use strict';
 
 import { access, readfile, stat } from 'fs';
 import * as topo from 'rtl9617c.multiwan_topo';
 
-export const QOS_V2_APP_CATALOG_PATH = '/usr/share/rtl9617c-qos-v2/app_signatures.json';
+export const QOS_V2_APP_CATALOG_CUSTOM_PATH = '/etc/rtl9617c-qos-v2/app_signatures.json';
+export const QOS_V2_APP_CATALOG_PATH        = '/usr/share/rtl9617c-qos-v2/app_signatures.json';
 export const ISP_BUILTIN_DIR         = '/usr/share/rtl9617c-multiwan/isp';
 export const ISP_CUSTOM_DIR          = '/etc/rtl9617c-multiwan/isp';
 export const DNSMASQ_CONF_FILENAME   = '90-rtl9617c-multiwan.conf';
@@ -207,33 +208,50 @@ export function merge_port_ranges(raw_ports) {
 
 /**
  * Load the application signature catalog.
- * Automatically reuses `/usr/share/rtl9617c-qos-v2/app_signatures.json` (378 apps) when present,
- * falling back cleanly to the built-in compact catalog when qos-v2 is not installed.
+ * Automatically reuses QoS v2's user-updated `/etc/rtl9617c-qos-v2/app_signatures.json` first,
+ * then `/usr/share/rtl9617c-qos-v2/app_signatures.json`, falling back cleanly to the built-in
+ * compact catalog when qos-v2 is not installed. Domain/port normalization is deferred to
+ * `resolve_rule_app_matches()` so large 8K+ app catalogs load in ~300 ms and cache by stat().
  */
 let _app_catalog_cache = { key: '', data: null };
 let _isp_db_cache = { sig: '', data: null };
 
 export function load_app_catalog(custom_path) {
-	let path = custom_path || QOS_V2_APP_CATALOG_PATH;
-	let st_info = (path && access(path, 'r')) ? stat(path) : null;
-	let cache_key = st_info ? sprintf('%s:%d:%d', path, st_info.mtime || 0, st_info.size || 0) : ('fallback:' + (path || ''));
+	let cand_paths = custom_path
+		? [custom_path]
+		: [QOS_V2_APP_CATALOG_CUSTOM_PATH, QOS_V2_APP_CATALOG_PATH];
+	let key_parts = [];
+	let stats = [];
+	for (let p in cand_paths) {
+		let st_info = (p && access(p, 'r')) ? stat(p) : null;
+		push(stats, st_info);
+		push(key_parts, st_info ? sprintf('%s:%d:%d', p, st_info.mtime || 0, st_info.size || 0) : sprintf('%s:0:0', p || ''));
+	}
+	let cache_key = join('|', key_parts);
 	if (_app_catalog_cache.data && _app_catalog_cache.key == cache_key)
 		return _app_catalog_cache.data;
 
 	let parsed = null;
 	let source_kind = 'fallback';
+	let used_path = 'builtin';
 
-	if (st_info) {
-		let raw = readfile(path);
-		if (raw && trim(raw) != '') {
-			try {
-				let obj = json(raw);
-				if (type(obj) == 'object' && type(obj.apps) == 'array' && length(obj.apps) > 0) {
-					parsed = obj;
-					source_kind = 'qos_v2';
-				}
-			} catch (e) {}
-		}
+	for (let i = 0; i < length(cand_paths); i++) {
+		let p = cand_paths[i];
+		let st_info = stats[i];
+		if (!st_info || (st_info.size || 0) <= 0)
+			continue;
+		let raw = readfile(p);
+		if (!raw || trim(raw) == '')
+			continue;
+		try {
+			let obj = json(raw);
+			if (type(obj) == 'object' && type(obj.apps) == 'array' && length(obj.apps) > 0) {
+				parsed = obj;
+				source_kind = 'qos_v2';
+				used_path = p;
+				break;
+			}
+		} catch (e) {}
 	}
 
 	let base = parsed || FALLBACK_CATALOG;
@@ -260,39 +278,33 @@ export function load_app_catalog(custom_path) {
 			continue;
 		let aid = '' + a.id;
 		let cid = '' + (a.cat || 'custom');
-		let doms = [];
-		let dseen = {};
-		for (let d in (a.domains || [])) {
-			let vd = valid_domain(d);
-			if (vd && !exists(dseen, vd)) {
-				dseen[vd] = true;
-				push(doms, vd);
-			}
+		if (!exists(cat_by_id, cid)) {
+			let extra = { id: cid, name: cid, desc: '', count: 0 };
+			push(cats, extra);
+			cat_by_id[cid] = extra;
 		}
-		let tcp_p = merge_port_ranges(a.tcp || []);
-		let udp_p = merge_port_ranges(a.udp || []);
 		let item = {
 			id: aid,
 			name: '' + (a.name || aid),
 			cat: cid,
-			domains: doms,
-			tcp: tcp_p,
-			udp: udp_p
+			domains: type(a.domains) == 'array' ? a.domains : [],
+			tcp: type(a.tcp) == 'array' ? a.tcp : [],
+			udp: type(a.udp) == 'array' ? a.udp : []
 		};
 		push(apps, item);
 		app_by_id[aid] = item;
 		if (!exists(apps_by_cat, cid))
 			apps_by_cat[cid] = [];
 		push(apps_by_cat[cid], item);
-		if (exists(cat_by_id, cid))
-			cat_by_id[cid].count++;
+		cat_by_id[cid].count++;
 	}
 
 	let result = {
 		version: '' + (base.version || 'unknown'),
 		source: '' + (base.source || ''),
 		source_kind: source_kind,
-		path: source_kind == 'qos_v2' ? path : 'builtin',
+		custom: (used_path == QOS_V2_APP_CATALOG_CUSTOM_PATH),
+		path: used_path,
 		categories: cats,
 		cat_by_id: cat_by_id,
 		apps: apps,
@@ -773,13 +785,19 @@ export function render_dnsmasq_nftset_conf(compiled, raw_cfg, catalog, split_dns
 	/* Stage 3b (v2.3): Auto-Pilot classified per-WAN virtual buckets (@mwan_ap_<svc>_v4/v6 + Split DNS).
 	 * Strictly subordinate to explicit rules above: never steals a domain already claimed by an explicit rule.
 	 */
+	let ap_ex_map = {};
+	for (let exid in topo.as_list(raw_cfg && raw_cfg.global ? raw_cfg.global.autopilot_exclude_wans : [])) {
+		let vid = topo.valid_id(exid);
+		if (vid)
+			ap_ex_map[vid] = true;
+	}
 	for (let vr in (autopilot_vrules || [])) {
 		let tgt = trim('' + (vr?.svc_id ?? ''));
-		if (tgt == '' || !exists(svc_by_id, tgt))
+		if (tgt == '' || !exists(svc_by_id, tgt) || exists(ap_ex_map, tgt))
 			continue;
 		let tsvc = svc_by_id[tgt];
 		let online = is_svc_online(tgt, health_map);
-		if (!tsvc.enabled || !topo.is_route_mode(tsvc.mode) || tsvc.defaultroute === false || !online)
+		if (!topo.is_internet_wan_service(tsvc) || !online)
 			continue;
 		let vr_doms = prune_redundant_domains(vr.domains || []);
 		if (length(vr_doms) == 0)

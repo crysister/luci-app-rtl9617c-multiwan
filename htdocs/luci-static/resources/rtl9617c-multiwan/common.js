@@ -161,10 +161,50 @@ var callProbeNow = rpc.declare({
 	reject: true
 });
 
-var callListAppCatalog = rpc.declare({
+var callListAppCatalogChunk = rpc.declare({
 	object: 'luci.rtl9617c-multiwan',
-	method: 'list_app_catalog'
+	method: 'list_app_catalog',
+	params: [ 'offset', 'limit' ]
 });
+
+function callListAppCatalog() {
+	var pageSize = 2000;
+	var acc = {
+		ok: true,
+		version: '',
+		source: '',
+		source_kind: 'fallback',
+		custom: false,
+		app_count: 0,
+		categories: [],
+		apps: []
+	};
+
+	function fetchNext(offset) {
+		return callListAppCatalogChunk(offset, pageSize).then(function(res) {
+			if (!res || !Array.isArray(res.apps))
+				return acc;
+			if (offset === 0) {
+				acc.ok = res.ok !== false;
+				acc.version = res.version || '';
+				acc.source = res.source || '';
+				acc.source_kind = res.source_kind || 'fallback';
+				acc.custom = !!res.custom;
+				acc.app_count = res.app_count || res.apps.length;
+				acc.categories = res.categories || [];
+			}
+			for (var i = 0; i < res.apps.length; i++)
+				acc.apps.push(res.apps[i]);
+			if (res.has_more && res.apps.length > 0)
+				return fetchNext(res.next_offset || (offset + res.apps.length));
+			if (!acc.app_count)
+				acc.app_count = acc.apps.length;
+			return acc;
+		});
+	}
+
+	return fetchNext(0);
+}
 
 var callIspStatus = rpc.declare({
 	object: 'luci.rtl9617c-multiwan',
@@ -283,6 +323,18 @@ var callProInspect = rpc.declare({
 
 function isRouteMode(mode) {
 	return mode === 'pppoe' || mode === 'dhcp' || mode === 'static' || mode === 'existing';
+}
+
+function isInternetWan(s) {
+	if (!s || !s.enabled)
+		return false;
+	if (!isRouteMode(s.mode))
+		return false;
+	if (s.type === 'iptv' || s.type === 'voip')
+		return false;
+	if (s.defaultroute === false)
+		return false;
+	return true;
 }
 
 function ensureMenuFresh() {
@@ -727,8 +779,29 @@ function buildAutopilotCard(apData, st, opts) {
 	var onRefresh = o.onRefresh || function() { window.location.reload(); };
 	var ap = (apData && apData.ok) ? apData : { enabled: false, mode: 'auto', trial_hours: 72, progress_pct: 0, summary: {}, items: [] };
 	var g = (st && st.config && st.config.global) || {};
+	var cfgSvcs = (st && st.config && st.config.services) || [];
+	var rawExcluded = Array.isArray(ap.excluded_wans)
+		? ap.excluded_wans
+		: (Array.isArray(g.autopilot_exclude_wans) ? g.autopilot_exclude_wans : []);
+	var excludedSet = {};
+	rawExcluded.forEach(function(id) {
+		if (id)
+			excludedSet[String(id)] = true;
+	});
 	var svcNameMap = {};
-	((st && st.config && st.config.services) || []).forEach(function(s) { svcNameMap[s.id] = s.name || s.id; });
+	var inetWans = [];
+	var eligibleWanMap = null;
+	if (cfgSvcs.length) {
+		eligibleWanMap = {};
+		cfgSvcs.forEach(function(s) {
+			svcNameMap[s.id] = s.name || s.id;
+			if (isInternetWan(s)) {
+				inetWans.push(s);
+				if (!excludedSet[s.id])
+					eligibleWanMap[s.id] = true;
+			}
+		});
+	}
 	var sum = ap.summary || {};
 	var items = ap.items || [];
 	var isOn = !!(ap.enabled !== undefined ? ap.enabled : g.autopilot_enabled);
@@ -853,7 +926,9 @@ function buildAutopilotCard(apData, st, opts) {
 			: _('Enable Auto-Pilot to trial-run your frequent apps & domains across WANs and automatically steer each one to the faster, lower-latency line. Even if you turn it off later, results remain exportable for manual fine-tuning.'));
 	} else if (mode === 'scene') {
 		var rows = items.slice(0, 12).map(function(it) {
-			var wKeys = Object.keys(it.wans || {});
+			var wKeys = Object.keys(it.wans || {}).filter(function(wk) {
+				return !eligibleWanMap || !!eligibleWanMap[wk];
+			});
 			var maxRtt = 1;
 			wKeys.forEach(function(wk) {
 				var rv = it.wans[wk] && it.wans[wk].rtt_ema;
@@ -920,7 +995,9 @@ function buildAutopilotCard(apData, st, opts) {
 	} else {
 		/* CCIE Pro Mode full evaluation matrix */
 		var proRows = items.slice(0, 40).map(function(it) {
-			var wanCells = Object.keys(it.wans || {}).map(function(wk) {
+			var wanCells = Object.keys(it.wans || {}).filter(function(wk) {
+				return !eligibleWanMap || !!eligibleWanMap[wk];
+			}).map(function(wk) {
 				var w = it.wans[wk] || {};
 				var tot = (w.ok || 0) + (w.fail || 0);
 				var isWin = (it.recommended_wan === wk);
@@ -982,6 +1059,56 @@ function buildAutopilotCard(apData, st, opts) {
 		]);
 	}
 
+	var wanFilterBar = '';
+	if (inetWans.length > 0) {
+		var participatingCnt = 0;
+		var chipEls = inetWans.map(function(s) {
+			var isEx = !!excludedSet[s.id];
+			if (!isEx)
+				participatingCnt++;
+			return E('button', {
+				'type': 'button',
+				'class': 'mw-ap-wan-chip ' + (isEx ? 'is-off' : 'is-on'),
+				'title': _('Click a broadband line to include or exclude it from Auto-Pilot trials (IPTV/VoIP are always excluded).'),
+				'click': function(ev) {
+					var btn = ev.currentTarget;
+					if (btn)
+						btn.disabled = true;
+					var nextSet = {};
+					Object.keys(excludedSet).forEach(function(k) { nextSet[k] = true; });
+					if (isEx)
+						delete nextSet[s.id];
+					else
+						nextSet[s.id] = true;
+					var nextList = Object.keys(nextSet);
+					callSaveGlobal({ autopilot_exclude_wans: nextList }).then(function() {
+						ui.addNotification(null, E('p', (isEx
+							? _('Re-included in Auto-Pilot trial:')
+							: _('Excluded from Auto-Pilot trial:')) + ' ' + (s.name || s.id)), 'info');
+						onRefresh();
+					}, function(err) {
+						if (btn)
+							btn.disabled = false;
+						ui.addNotification(null, E('p', String(err && err.message ? err.message : err)), 'error');
+					});
+				}
+			}, [
+				E('span', { 'class': 'mw-ap-wan-ico' }, isEx ? '✕' : '✓'),
+				E('span', {}, s.name || s.id),
+				isEx ? E('span', { 'class': 'mw-ap-wan-tag' }, _('Excluded')) : ''
+			]);
+		});
+		wanFilterBar = E('div', { 'class': 'mw-ap-wan-bar' }, [
+			E('div', { 'class': 'mw-ap-wan-head' }, [
+				E('span', { 'class': 'mw-ap-wan-label' }, _('Trial Lines') + ' (' + participatingCnt + '/' + inetWans.length + ')'),
+				(participatingCnt < 2)
+					? badge(_('Enable at least 2 broadband lines for trial comparison'), 'warn')
+					: E('span', { 'class': 'mw-ap-wan-hint' }, _('Click a broadband line to include or exclude it from Auto-Pilot trials (IPTV/VoIP are always excluded).'))
+			]),
+			E('div', { 'class': 'mw-ap-wan-chips' }, chipEls)
+		]);
+	}
+
 	return E('div', { 'class': 'mw-card' }, [
 		E('div', { 'class': 'mw-card-head' }, [
 			E('div', { 'style': 'display:flex;align-items:center;gap:10px;flex-wrap:wrap' }, [
@@ -996,6 +1123,7 @@ function buildAutopilotCard(apData, st, opts) {
 		E('p', { 'class': 'mw-subtitle', 'style': 'margin-bottom:10px' },
 			_('Measures real multi-WAN TCP handshake RTT & reliability for your frequent apps/domains (works even when ICMP ping is blocked), skips Shared CDN collisions, and automatically classifies winners to the optimal WAN. Turning it off preserves all trial results for export & manual fine-tuning.')),
 		progBanner,
+		wanFilterBar,
 		bodyEl
 	]);
 }
@@ -1142,6 +1270,7 @@ return baseclass.extend({
 	callImportConfig: callImportConfig,
 	callProInspect: callProInspect,
 	isRouteMode: isRouteMode,
+	isInternetWan: isInternetWan,
 	ensureCss: ensureCss,
 	getUiMode: getUiMode,
 	buildModeToggle: buildModeToggle,

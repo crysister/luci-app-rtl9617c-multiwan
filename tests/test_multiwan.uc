@@ -3,6 +3,7 @@
 // Comprehensive host unit test suite for luci-app-rtl9617c-multiwan (Phases 1-3).
 'use strict';
 
+import { unlink, writefile } from 'fs';
 import * as topo from 'rtl9617c.multiwan_topo';
 import * as nft from 'rtl9617c.multiwan_nft';
 import * as hw from 'rtl9617c.multiwan_hw';
@@ -1636,6 +1637,185 @@ let dm_no_nftset = catalog.render_dnsmasq_nftset_conf(c_v21, cfg_v21, fallback_c
 assert_true('dm_no_nftset_skipped', dm_no_nftset.nftset_skipped === true && dm_no_nftset.nftset_lines == 0 && index(dm_no_nftset.conf, 'nftset=') < 0);
 assert_true('dm_no_nftset_keeps_split_dns', dm_no_nftset.server_lines > 0 && dm_no_nftset.has_entries === true && index(dm_no_nftset.conf, 'server=/') >= 0);
 assert_true('dm_no_nftset_warning', length(dm_no_nftset.warning) > 0 && index(dm_no_nftset.warning, 'dnsmasq-full') >= 0);
+
+/* ===== 17. IPTV / VoIP / Intranet Strict Exclusion from Auto-Pilot Smart Trial & Scene Presets ===== */
+assert_true('inet_svc_pppoe_ok', topo.is_internet_wan_service({ id: 'wan1', enabled: true, type: 'internet', mode: 'pppoe', defaultroute: true }));
+assert_true('inet_svc_existing_ok', topo.is_internet_wan_service({ id: 'wan', enabled: true, type: 'internet', mode: 'existing', defaultroute: true }));
+assert_true('inet_svc_iptv_excluded_def0', !topo.is_internet_wan_service({ id: 'iptv1', enabled: true, type: 'iptv', mode: 'dhcp', defaultroute: false }));
+assert_true('inet_svc_iptv_excluded_def1', !topo.is_internet_wan_service({ id: 'iptv1', enabled: true, type: 'iptv', mode: 'dhcp', defaultroute: true }));
+assert_true('inet_svc_voip_excluded_def1', !topo.is_internet_wan_service({ id: 'voip1', enabled: true, type: 'voip', mode: 'dhcp', defaultroute: true }));
+assert_true('inet_svc_intranet_def0_excluded', !topo.is_internet_wan_service({ id: 'corp1', enabled: true, type: 'internet', mode: 'static', defaultroute: false }));
+assert_true('inet_svc_bridge_excluded', !topo.is_internet_wan_service({ id: 'br1', enabled: true, type: 'internet', mode: 'bridge', defaultroute: true }));
+assert_true('inet_svc_disabled_excluded', !topo.is_internet_wan_service({ id: 'wan2', enabled: false, type: 'internet', mode: 'pppoe', defaultroute: true }));
+
+let cfg_ap_iptv_single = {
+	global: {
+		enabled: true, autopilot_enabled: true, autopilot_mode: 'auto',
+		autopilot_trial_hours: 72, autopilot_min_samples: 4, autopilot_min_adv_ms: 15,
+		autopilot_probe_budget: 3, autopilot_max_rules: 32
+	},
+	services: [
+		{ id: 'wan1', enabled: true, name: 'Broadband 1', type: 'internet', mode: 'pppoe', defaultroute: true, weight: 1, priority: 10 },
+		{ id: 'iptv1', enabled: true, name: 'IPTV Line', type: 'iptv', mode: 'dhcp', defaultroute: false, weight: 1, priority: 10 },
+		{ id: 'iptv2', enabled: true, name: 'IPTV Def1', type: 'iptv', mode: 'dhcp', defaultroute: true, weight: 1, priority: 10 },
+		{ id: 'voip1', enabled: true, name: 'VoIP Line', type: 'voip', mode: 'dhcp', defaultroute: true, weight: 1, priority: 10 }
+	],
+	pools: [], rules: [], ipsets: []
+};
+let ap_iptv = autopilot.make_autopilot_state(1700002000, 72);
+autopilot.ingest_dpi_candidates(ap_iptv, [
+	{ family: 4, proto: 6, src_ip: '192.168.2.10', sport: 40100, dst_ip: '110.242.68.10', dport: 443, app_id: '', app_name: 'Steam', host: 'store.steampowered.com', bytes: 90000 }
+], [], fallback_cat, cfg_ap_iptv_single, {}, 1700002010);
+
+/* 17.1 Single Internet WAN + IPTV lines must NEVER qualify as >=2 WANs for Smart Trial probing */
+let picks_single_iptv = autopilot.pick_autopilot_probe_targets(ap_iptv, cfg_ap_iptv_single, ['wan1', 'iptv1', 'iptv2', 'voip1'], 1700002020);
+assert_eq('ap_single_wan_plus_iptv_no_probe', length(picks_single_iptv), 0);
+
+/* 17.2 Even if probe results include IPTV with lower RTT, record_autopilot_probe strictly ignores IPTV */
+let cfg_ap_dual_iptv = {
+	...cfg_ap_iptv_single,
+	services: [
+		{ id: 'wan1', enabled: true, name: 'Telecom', type: 'internet', mode: 'pppoe', defaultroute: true, weight: 2, priority: 10 },
+		{ id: 'wan2', enabled: true, name: 'Unicom', type: 'internet', mode: 'pppoe', defaultroute: true, weight: 1, priority: 10 },
+		{ id: 'iptv1', enabled: true, name: 'IPTV DHCP', type: 'iptv', mode: 'dhcp', defaultroute: false, weight: 1, priority: 10 },
+		{ id: 'iptv2', enabled: true, name: 'IPTV Def1', type: 'iptv', mode: 'dhcp', defaultroute: true, weight: 1, priority: 10 }
+	]
+};
+let picks_dual_iptv = autopilot.pick_autopilot_probe_targets(ap_iptv, cfg_ap_dual_iptv, ['wan1', 'wan2', 'iptv1', 'iptv2'], 1700002030);
+assert_eq('ap_dual_wan_plus_iptv_picks_target', length(picks_dual_iptv), 1);
+for (let r = 0; r < 5; r++) {
+	autopilot.record_autopilot_probe(ap_iptv, 'dom:steampowered.com', {
+		wan1: { ok: true, rtt_ms: 52.0 },
+		wan2: { ok: true, rtt_ms: 18.0 },
+		iptv1: { ok: true, rtt_ms: 2.0 },
+		iptv2: { ok: true, rtt_ms: 3.0 }
+	}, cfg_ap_dual_iptv, 1700002040 + r * 35);
+}
+let sc_di = ap_iptv.candidates['dom:steampowered.com'];
+assert_eq('ap_ignores_iptv_winner_is_wan2', sc_di.recommended_wan, 'wan2');
+assert_eq('ap_ignores_iptv_status_classified', sc_di.status, 'classified');
+assert_true('ap_iptv1_not_in_wans', !exists(sc_di.wans, 'iptv1'));
+assert_true('ap_iptv2_not_in_wans', !exists(sc_di.wans, 'iptv2'));
+
+/* 17.3 Stale persisted IPTV data in autopilot.json is automatically pruned on snapshot/prune/vrules/export */
+let ap_stale = autopilot.make_autopilot_state(1700003000, 72);
+ap_stale.candidates['dom:valid.example'] = {
+	key: 'dom:valid.example', kind: 'domain', app_id: '', label: 'valid.example', cat: '',
+	domains: ['valid.example'], sample_ip: '110.242.68.10', sample_port: 443, hits: 10, bytes: 10000,
+	status: 'classified', recommended_wan: 'wan2', runner_up_wan: 'wan1', gain_ms: 34.0, confidence: 92, win_streak: 3,
+	wans: {
+		wan1: { ok: 6, fail: 0, rtt_ema: 52.0, jitter_ema: 1.0, score: 52.5 },
+		wan2: { ok: 6, fail: 0, rtt_ema: 18.0, jitter_ema: 0.5, score: 18.2 },
+		iptv1: { ok: 0, fail: 6, rtt_ema: null, jitter_ema: 0.0, score: 1250.0 }
+	}
+};
+ap_stale.candidates['dom:tainted.example'] = {
+	key: 'dom:tainted.example', kind: 'domain', app_id: '', label: 'tainted.example', cat: '',
+	domains: ['tainted.example'], sample_ip: '110.242.68.11', sample_port: 443, hits: 10, bytes: 10000,
+	status: 'classified', recommended_wan: 'wan1', runner_up_wan: 'iptv1', gain_ms: 1200.0, confidence: 99, win_streak: 4,
+	wans: {
+		wan1: { ok: 6, fail: 0, rtt_ema: 22.0, jitter_ema: 0.5, score: 22.2 },
+		iptv1: { ok: 0, fail: 6, rtt_ema: null, jitter_ema: 0.0, score: 1250.0 }
+	}
+};
+ap_stale.candidates['dom:iptvwon.example'] = {
+	key: 'dom:iptvwon.example', kind: 'domain', app_id: '', label: 'iptvwon.example', cat: '',
+	domains: ['iptvwon.example'], sample_ip: '110.242.68.12', sample_port: 443, hits: 10, bytes: 10000,
+	status: 'classified', recommended_wan: 'iptv1', runner_up_wan: 'wan1', gain_ms: 20.0, confidence: 88, win_streak: 2,
+	wans: {
+		wan1: { ok: 6, fail: 0, rtt_ema: 25.0, jitter_ema: 0.5, score: 25.2 },
+		iptv1: { ok: 6, fail: 0, rtt_ema: 5.0, jitter_ema: 0.2, score: 5.1 }
+	}
+};
+let snap_stale = autopilot.build_autopilot_snapshot(ap_stale, cfg_ap_dual_iptv, null, {}, 1700003100);
+assert_eq('ap_snap_filters_stale_iptv_classified_cnt', snap_stale.summary.classified, 1);
+let snap_by_key = {};
+for (let it in snap_stale.items)
+	snap_by_key[it.key] = it;
+assert_true('ap_snap_valid_keeps_wan2_strips_iptv', snap_by_key['dom:valid.example'].status == 'classified' && snap_by_key['dom:valid.example'].recommended_wan == 'wan2' && !exists(snap_by_key['dom:valid.example'].wans, 'iptv1'));
+assert_true('ap_snap_tainted_demoted', snap_by_key['dom:tainted.example'].status == 'trialing' && snap_by_key['dom:tainted.example'].recommended_wan == '' && !exists(snap_by_key['dom:tainted.example'].wans, 'iptv1'));
+assert_true('ap_snap_iptvwon_demoted', snap_by_key['dom:iptvwon.example'].status == 'trialing' && snap_by_key['dom:iptvwon.example'].recommended_wan == '' && !exists(snap_by_key['dom:iptvwon.example'].wans, 'iptv1'));
+
+let exp_stale = autopilot.export_config_payload(cfg_ap_dual_iptv, ap_stale, { scope: 'autopilot', format: 'json' });
+assert_eq('ap_export_excludes_iptv_tainted', exp_stale.count, 1);
+assert_true('ap_export_no_iptv_evidence', index(exp_stale.content, 'iptv1') < 0);
+
+let vrules_stale = autopilot.build_autopilot_virtual_rules(ap_stale, cfg_ap_dual_iptv, { wan1: { status: 'online' }, wan2: { status: 'online' }, iptv1: { status: 'online' } });
+assert_true('ap_vrules_excludes_iptv_bucket', length(vrules_stale) == 1 && vrules_stale[0].svc_id == 'wan2');
+
+assert_true('ap_prune_reports_changed', autopilot.prune_ineligible_wans(ap_stale, cfg_ap_dual_iptv) === true);
+assert_true('ap_prune_idempotent', autopilot.prune_ineligible_wans(ap_stale, cfg_ap_dual_iptv) === false);
+assert_eq('ap_prune_valid_kept', ap_stale.candidates['dom:valid.example'].recommended_wan, 'wan2');
+assert_eq('ap_prune_tainted_reset', ap_stale.candidates['dom:tainted.example'].status, 'trialing');
+assert_eq('ap_prune_iptvwon_reset', ap_stale.candidates['dom:iptvwon.example'].status, 'trialing');
+
+/* 17.4 Scene Mode preset compiler strictly excludes IPTV/VoIP even if defaultroute=true */
+let sc_no_iptv = autopilot.build_scene_preset_plan({ preset: 'smart_agg', p2p_accel: true }, cfg_ap_dual_iptv);
+assert_true('scene_preset_excludes_iptv', sc_no_iptv.ok && length(sc_no_iptv.pools[0].members) == 2 && index(join(',', sc_no_iptv.pools[0].members), 'iptv') < 0);
+
+/* 17.5 Per-WAN user exclusion list (global.autopilot_exclude_wans) */
+let cfg_ap_ex3 = {
+	global: {
+		enabled: true, autopilot_enabled: true, autopilot_mode: 'auto',
+		autopilot_trial_hours: 72, autopilot_min_samples: 4, autopilot_min_adv_ms: 15,
+		autopilot_probe_budget: 3, autopilot_max_rules: 32,
+		autopilot_exclude_wans: ['wan3']
+	},
+	services: [
+		{ id: 'wan1', enabled: true, name: 'Telecom', type: 'internet', mode: 'pppoe', defaultroute: true, weight: 2, priority: 10 },
+		{ id: 'wan2', enabled: true, name: 'Unicom', type: 'internet', mode: 'pppoe', defaultroute: true, weight: 1, priority: 10 },
+		{ id: 'wan3', enabled: true, name: '5G Backup', type: 'internet', mode: 'dhcp', defaultroute: true, weight: 1, priority: 20 }
+	],
+	pools: [], rules: [], ipsets: []
+};
+let ok_ex3 = autopilot.eligible_autopilot_wans(cfg_ap_ex3);
+assert_true('ap_ex_wan3_excluded', ok_ex3.wan1 === true && ok_ex3.wan2 === true && !exists(ok_ex3, 'wan3'));
+
+let ap_ex = autopilot.make_autopilot_state(1700004000, 72);
+autopilot.ingest_dpi_candidates(ap_ex, [
+	{ family: 4, proto: 6, src_ip: '192.168.2.10', sport: 40200, dst_ip: '110.242.68.20', dport: 443, app_id: '', app_name: 'GameX', host: 'play.gamex.test', bytes: 80000 }
+], [], fallback_cat, cfg_ap_ex3, {}, 1700004010);
+/* Excluding wan2 too leaves only wan1 -> must not probe */
+let cfg_ap_ex_two = { ...cfg_ap_ex3, global: { ...cfg_ap_ex3.global, autopilot_exclude_wans: ['wan2', 'wan3'] } };
+assert_eq('ap_ex_leaves_one_no_probe', length(autopilot.pick_autopilot_probe_targets(ap_ex, cfg_ap_ex_two, ['wan1', 'wan2', 'wan3'], 1700004020)), 0);
+
+/* With wan3 excluded, wan3 is ignored even with lower RTT; wan2 wins over wan1 */
+for (let r = 0; r < 5; r++) {
+	autopilot.record_autopilot_probe(ap_ex, 'dom:gamex.test', {
+		wan1: { ok: true, rtt_ms: 48.0 },
+		wan2: { ok: true, rtt_ms: 16.0 },
+		wan3: { ok: true, rtt_ms: 4.0 }
+	}, cfg_ap_ex3, 1700004030 + r * 35);
+}
+let sc_ex = ap_ex.candidates['dom:gamex.test'];
+assert_eq('ap_ex_winner_ignores_wan3', sc_ex.recommended_wan, 'wan2');
+assert_true('ap_ex_wan3_absent_from_wans', !exists(sc_ex.wans, 'wan3'));
+let snap_ex = autopilot.build_autopilot_snapshot(ap_ex, cfg_ap_ex3, null, {}, 1700004300);
+assert_true('ap_ex_snap_exposes_excluded_wans', length(snap_ex.excluded_wans) == 1 && snap_ex.excluded_wans[0] == 'wan3');
+/* Now exclude wan2 (the previous winner) -> virtual rules & snapshot drop classification immediately */
+assert_eq('ap_ex_vrules_drop_newly_excluded_winner', length(autopilot.build_autopilot_virtual_rules(ap_ex, cfg_ap_ex_two, { wan1: { status: 'online' }, wan2: { status: 'online' }, wan3: { status: 'online' } })), 0);
+assert_true('ap_ex_prune_newly_excluded_winner', autopilot.prune_ineligible_wans(ap_ex, cfg_ap_ex_two) === true && ap_ex.candidates['dom:gamex.test'].status == 'trialing' && ap_ex.candidates['dom:gamex.test'].recommended_wan == '');
+
+/* 17.6 Custom QoS v2 app catalog loading (large/custom schema + lazy validation + extra categories) */
+assert_eq('catalog_custom_path_const', catalog.QOS_V2_APP_CATALOG_CUSTOM_PATH, '/etc/rtl9617c-qos-v2/app_signatures.json');
+let tmp_cat_path = '/tmp/test_mwan_custom_apps_' + time() + '.json';
+writefile(tmp_cat_path, sprintf('%J\n', {
+	version: '20261222-test-8k',
+	source: 'h3c-apr',
+	categories: [{ id: 'game', name: 'Gaming' }],
+	apps: [
+		{ id: 'h3c_1', name: 'TestGame', cat: 'game', domains: ['Example.COM', 'sub.example.com'], tcp: ['8000-8002', '8001-8005'] },
+		{ id: 'h3c_2', name: 'ExtraCatApp', cat: 'enterprise_new', domains: ['corp.example.org'] }
+	]
+}));
+let cust_cat = catalog.load_app_catalog(tmp_cat_path);
+unlink(tmp_cat_path);
+assert_eq('catalog_custom_loaded_cnt', cust_cat.app_count, 2);
+assert_eq('catalog_custom_version', cust_cat.version, '20261222-test-8k');
+assert_true('catalog_custom_auto_extra_cat', exists(cust_cat.cat_by_id, 'enterprise_new') && cust_cat.cat_by_id.enterprise_new.count == 1);
+let cust_rm = catalog.resolve_rule_app_matches({ match_apps: ['h3c_1'] }, cust_cat);
+assert_true('catalog_lazy_domain_prune', length(cust_rm.domains) == 1 && cust_rm.domains[0] == 'example.com');
+assert_true('catalog_lazy_port_merge', length(cust_rm.tcp_ports) == 1 && cust_rm.tcp_ports[0] == '8000-8005');
 
 print(sprintf('test_multiwan.uc: %d passed, %d failed\n', passed, failed));
 exit(failed == 0 ? 0 : 1);

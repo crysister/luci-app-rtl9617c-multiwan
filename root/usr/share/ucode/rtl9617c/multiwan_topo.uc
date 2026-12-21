@@ -631,7 +631,7 @@ export function discover_existing_wans(u, netifd, cfg) {
 			continue;
 		if (ifn == 'loopback' || ifn == 'lan' || r.device == 'lo' || r.device == 'br-lan')
 			continue;
-		if (substr(ifn, 0, 4) == 'iptv' || r.ip4table == ('' + IPTV_V2_RESERVED_TBL))
+		if (index(lc(ifn), 'iptv') >= 0 || lc(ifn) == 'voip' || r.ip4table == ('' + IPTV_V2_RESERVED_TBL))
 			continue;
 		if (substr(r.device, 0, 1) == '@')
 			continue;
@@ -750,7 +750,8 @@ export function load_config(u) {
 			autopilot_min_samples: 6,
 			autopilot_min_adv_ms: 15,
 			autopilot_probe_budget: 3,
-			autopilot_max_rules: 32
+			autopilot_max_rules: 32,
+			autopilot_exclude_wans: []
 		},
 		services: [],
 		port_binds: [],
@@ -800,6 +801,16 @@ export function load_config(u) {
 	cfg.global.autopilot_min_adv_ms = clamp_int(g.autopilot_min_adv_ms, 5, 200, 15);
 	cfg.global.autopilot_probe_budget = clamp_int(g.autopilot_probe_budget, 1, 10, 3);
 	cfg.global.autopilot_max_rules = clamp_int(g.autopilot_max_rules, 4, 64, 32);
+	let ap_ex = [];
+	let ap_ex_seen = {};
+	for (let x in as_list(g.autopilot_exclude_wans)) {
+		let sid = valid_id(x);
+		if (sid && !exists(ap_ex_seen, sid)) {
+			ap_ex_seen[sid] = true;
+			push(ap_ex, sid);
+		}
+	}
+	cfg.global.autopilot_exclude_wans = ap_ex;
 
 	u.foreach('rtl9617c_multiwan', 'service', function(s) {
 		let stype = s.type || 'internet';
@@ -916,6 +927,29 @@ export function load_config(u) {
 
 export function is_route_mode(mode) {
 	return mode == 'pppoe' || mode == 'dhcp' || mode == 'static' || mode == 'existing';
+}
+
+export function is_intranet_service_type(stype) {
+	let t = lc(trim('' + (stype || '')));
+	return t == 'iptv' || t == 'voip';
+}
+
+/**
+ * Returns true only for enabled, routed Internet WAN services eligible to participate
+ * in Multi-WAN aggregation, Auto-Pilot smart trial, 1D-TCN congestion forecasting,
+ * hot-/24 affinity probing, and Scene Mode broadband presets.
+ * Always excludes IPTV, VoIP, L2 bridges, iptv_v2 delegations, and defaultroute=0 intranet lines.
+ */
+export function is_internet_wan_service(svc) {
+	if (!svc || !svc.enabled)
+		return false;
+	if (!is_route_mode(svc.mode))
+		return false;
+	if (is_intranet_service_type(svc.type))
+		return false;
+	if (svc.defaultroute === false)
+		return false;
+	return true;
 }
 
 /**

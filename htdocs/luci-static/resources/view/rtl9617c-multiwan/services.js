@@ -268,8 +268,8 @@ return view.extend({
 		}
 
 		fType.addEventListener('change', function() {
-			if (!isEdit) {
-				var isIntranet = (fType.value === 'iptv' || fType.value === 'voip');
+			var isIntranet = (fType.value === 'iptv' || fType.value === 'voip');
+			if (!isEdit || isIntranet) {
 				fDefaultRoute.checked = !isIntranet;
 				fPeerDns.checked = !isIntranet;
 				fIpv6.value = isIntranet ? '0' : 'auto';

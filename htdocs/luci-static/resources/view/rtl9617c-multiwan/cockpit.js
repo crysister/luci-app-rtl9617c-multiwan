@@ -29,7 +29,7 @@ return view.extend({
 	openPinModal: function(item, st, onDone) {
 		var cfg = (st && st.config) || {};
 		var svcs = (cfg.services || []).filter(function(s) {
-			return s.enabled && mw.isRouteMode(s.mode) && s.defaultroute !== false;
+			return mw.isInternetWan(s);
 		});
 		var pools = (cfg.pools || []).filter(function(p) { return p.enabled; });
 		var tgtOpts = [];
@@ -405,7 +405,7 @@ return view.extend({
 		var tcn = learnData.tcn || (tel && tel.tcn) || null;
 
 		var routeSvcs = (st.services || []).filter(function(s) {
-			return s.enabled && mw.isRouteMode(s.mode);
+			return mw.isInternetWan(s);
 		});
 		var wanList = routeSvcs.map(function(s, idx) {
 			var tw = tWans[s.id] || {};

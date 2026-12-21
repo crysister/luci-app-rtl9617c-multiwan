@@ -72,7 +72,8 @@ return view.extend({
 			autopilot_min_samples: String(g.autopilot_min_samples || 6),
 			autopilot_min_adv_ms: String(g.autopilot_min_adv_ms || 15),
 			autopilot_probe_budget: String(g.autopilot_probe_budget || 3),
-			autopilot_max_rules: String(g.autopilot_max_rules || 32)
+			autopilot_max_rules: String(g.autopilot_max_rules || 32),
+			autopilot_exclude_wans: Array.isArray(g.autopilot_exclude_wans) ? g.autopilot_exclude_wans.slice() : []
 		};
 
 		var sensitivityPresets = [
@@ -454,7 +455,8 @@ return view.extend({
 					autopilot_min_samples: String(proVals.autopilot_min_samples || '').trim() || '6',
 					autopilot_min_adv_ms: String(proVals.autopilot_min_adv_ms || '').trim() || '15',
 					autopilot_probe_budget: String(proVals.autopilot_probe_budget || '').trim() || '3',
-					autopilot_max_rules: String(proVals.autopilot_max_rules || '').trim() || '32'
+					autopilot_max_rules: String(proVals.autopilot_max_rules || '').trim() || '32',
+					autopilot_exclude_wans: Array.isArray(proVals.autopilot_exclude_wans) ? proVals.autopilot_exclude_wans.slice() : []
 				}).then(function() {
 					ui.addNotification(null, E('p', _('Global settings saved.')), 'info');
 					reload();
@@ -536,7 +538,7 @@ return view.extend({
 				var fUp = bindText(E('input', { 'type': 'number', 'min': '1', 'max': '20', 'value': proVals.up_threshold }), 'up_threshold');
 				var fProxyMark = bindText(E('input', { 'type': 'text', 'value': proVals.proxy_outbound_mark, 'placeholder': '0x19a2 / 6666 (optional)' }), 'proxy_outbound_mark');
 				var routeSvcs = (cfg.services || []).filter(function(s) {
-					return s.enabled && mw.isRouteMode(s.mode) && s.defaultroute !== false;
+					return mw.isInternetWan(s);
 				});
 				var proxyTgtOpts = [ E('option', { 'value': '', 'selected': !proVals.proxy_outbound_target ? 'selected' : null }, _('Follow Main Table (Default)')) ];
 				routeSvcs.forEach(function(s) {
@@ -657,6 +659,23 @@ return view.extend({
 				var fApBudget = bindText(E('input', { 'type': 'number', 'min': '1', 'max': '10', 'value': proVals.autopilot_probe_budget }), 'autopilot_probe_budget');
 				var fApMax = bindText(E('input', { 'type': 'number', 'min': '4', 'max': '64', 'value': proVals.autopilot_max_rules }), 'autopilot_max_rules');
 
+				var apInetWans = (cfg.services || []).filter(function(s) {
+					return mw.isInternetWan(s);
+				});
+				var exSet = {};
+				(proVals.autopilot_exclude_wans || []).forEach(function(id) { exSet[id] = true; });
+				var wanChecks = apInetWans.length ? E('div', { 'class': 'mw-pill-list' }, apInetWans.map(function(s) {
+					var chk = E('input', { 'type': 'checkbox', 'checked': !exSet[s.id] ? 'checked' : null });
+					chk.addEventListener('change', function() {
+						if (chk.checked)
+							delete exSet[s.id];
+						else
+							exSet[s.id] = true;
+						proVals.autopilot_exclude_wans = Object.keys(exSet);
+					});
+					return E('label', { 'class': 'mw-pill' }, [ chk, E('span', {}, (s.name || s.id) + ' (' + s.id + ')') ]);
+				})) : E('div', { 'class': 'mw-kpi-sub', 'style': 'margin:0' }, _('No eligible Internet broadband lines configured.'));
+
 				return E('div', { 'class': 'mw-card' }, [
 					E('div', { 'class': 'mw-card-head' }, [
 						E('h3', { 'class': 'mw-card-title' }, _('Auto-Pilot Smart Trial & Auto-Classification Tuning')),
@@ -671,7 +690,8 @@ return view.extend({
 										autopilot_min_samples: String(proVals.autopilot_min_samples || '').trim() || '6',
 										autopilot_min_adv_ms: String(proVals.autopilot_min_adv_ms || '').trim() || '15',
 										autopilot_probe_budget: String(proVals.autopilot_probe_budget || '').trim() || '3',
-										autopilot_max_rules: String(proVals.autopilot_max_rules || '').trim() || '32'
+										autopilot_max_rules: String(proVals.autopilot_max_rules || '').trim() || '32',
+										autopilot_exclude_wans: Array.isArray(proVals.autopilot_exclude_wans) ? proVals.autopilot_exclude_wans.slice() : []
 									}).then(function() {
 										ui.addNotification(null, E('p', _('Auto-Pilot settings saved.')), 'info');
 										reload();
@@ -704,6 +724,12 @@ return view.extend({
 						E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Min Latency Advantage (ms)')), fApAdv ]),
 						E('div', { 'class': 'mw-field' }, [ E('label', {}, _('TCP Probe Budget (targets/min)')), fApBudget ]),
 						E('div', { 'class': 'mw-field' }, [ E('label', {}, _('Max Auto-Classified Items')), fApMax ])
+					]),
+					E('div', { 'class': 'mw-field', 'style': 'margin-top:10px' }, [
+						E('label', {}, _('Participating Broadband Lines (uncheck to exclude from trial)')),
+						wanChecks,
+						E('div', { 'class': 'mw-kpi-sub', 'style': 'margin-top:6px' },
+							_('Click a broadband line to include or exclude it from Auto-Pilot trials (IPTV/VoIP are always excluded).'))
 					])
 				]);
 			}

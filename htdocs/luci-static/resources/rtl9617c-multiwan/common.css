@@ -453,10 +453,45 @@ html[data-argon-mode] .rtlmw {
 	width: 100%;
 }
 
+.rtlmw .mw-chart-grid-box {
+	display: flex;
+	align-items: stretch;
+	gap: 8px;
+	width: 100%;
+}
+
+.rtlmw .mw-chart-yaxis {
+	position: relative;
+	flex: 0 0 68px;
+	width: 68px;
+	height: 200px;
+	user-select: none;
+}
+
+.rtlmw .mw-chart-ylabel {
+	position: absolute;
+	right: 0;
+	transform: translateY(-50%);
+	font-family: var(--mw-mono);
+	font-size: 11px;
+	line-height: 1;
+	color: var(--mw-muted);
+	white-space: nowrap;
+}
+
+.rtlmw .mw-chart-plot {
+	position: relative;
+	flex: 1 1 0;
+	min-width: 0;
+	height: 200px;
+	cursor: crosshair;
+}
+
 .rtlmw .mw-svg-chart {
 	display: block;
 	width: 100%;
-	height: 220px;
+	height: 100%;
+	overflow: visible;
 }
 
 .rtlmw .mw-svg-grid {
@@ -465,10 +500,70 @@ html[data-argon-mode] .rtlmw {
 	stroke-dasharray: 2,3;
 }
 
-.rtlmw .mw-svg-axis {
-	fill: var(--mw-muted);
-	font-size: 10px;
+.rtlmw .mw-chart-thresh-lbl {
+	position: absolute;
+	right: 6px;
+	transform: translateY(-100%);
+	padding-bottom: 2px;
+	font-size: 10.5px;
+	font-weight: 600;
+	color: var(--mw-danger);
+	pointer-events: none;
+	white-space: nowrap;
+}
+
+.rtlmw .mw-chart-crosshair {
+	position: absolute;
+	top: 4%;
+	bottom: 4%;
+	width: 0;
+	border-left: 1px dashed var(--mw-muted);
+	pointer-events: none;
+	z-index: 3;
+}
+
+.rtlmw .mw-chart-dots {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	z-index: 4;
+}
+
+.rtlmw .mw-chart-dot {
+	position: absolute;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	border: 1.5px solid var(--mw-surface);
+	transform: translate(-50%, -50%);
+	box-shadow: 0 0 0 1px rgba(0, 0, 0, .12);
+}
+
+.rtlmw .mw-chart-xaxis {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding-left: 76px;
+	margin-top: 4px;
 	font-family: var(--mw-mono);
+	font-size: 11px;
+	line-height: 1.2;
+	color: var(--mw-muted);
+	user-select: none;
+}
+
+@media (max-width: 520px) {
+	.rtlmw .mw-chart-yaxis {
+		flex: 0 0 56px;
+		width: 56px;
+	}
+	.rtlmw .mw-chart-ylabel,
+	.rtlmw .mw-chart-xaxis {
+		font-size: 10px;
+	}
+	.rtlmw .mw-chart-xaxis {
+		padding-left: 64px;
+	}
 }
 
 .rtlmw .mw-chart-tooltip {
@@ -1223,6 +1318,98 @@ html[data-argon-mode] .rtlmw {
 	border: 1px solid var(--mw-border);
 	background: var(--mw-inset);
 	margin-bottom: 12px;
+}
+
+.rtlmw .mw-ap-wan-bar {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 10px 14px;
+	border-radius: var(--mw-radius-ctl);
+	border: 1px solid var(--mw-border);
+	background: var(--mw-surface);
+	margin-bottom: 12px;
+}
+
+.rtlmw .mw-ap-wan-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.rtlmw .mw-ap-wan-label {
+	font-size: 12px;
+	font-weight: 700;
+	color: var(--mw-text);
+}
+
+.rtlmw .mw-ap-wan-hint {
+	font-size: 11.5px;
+	color: var(--mw-muted);
+}
+
+.rtlmw .mw-ap-wan-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 7px;
+}
+
+.rtlmw button.mw-ap-wan-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	height: auto;
+	min-height: 0;
+	padding: 4px 10px;
+	border-radius: 999px;
+	font-size: 12px;
+	font-weight: 600;
+	line-height: 1.35;
+	cursor: pointer;
+	box-shadow: none;
+	transition: background .15s ease, border-color .15s ease, color .15s ease, opacity .15s ease;
+}
+
+.rtlmw button.mw-ap-wan-chip.is-on {
+	border: 1px solid var(--mw-good);
+	background: var(--mw-good-soft);
+	color: var(--mw-text);
+}
+
+.rtlmw button.mw-ap-wan-chip.is-on .mw-ap-wan-ico {
+	color: var(--mw-good);
+	font-weight: 700;
+}
+
+.rtlmw button.mw-ap-wan-chip.is-off {
+	border: 1px dashed var(--mw-warn);
+	background: var(--mw-warn-soft);
+	color: var(--mw-muted);
+}
+
+.rtlmw button.mw-ap-wan-chip.is-off .mw-ap-wan-ico {
+	color: var(--mw-warn);
+	font-weight: 700;
+}
+
+.rtlmw .mw-ap-wan-tag {
+	font-size: 10.5px;
+	padding: 1px 6px;
+	border-radius: 999px;
+	background: var(--mw-inset);
+	color: var(--mw-warn);
+	font-weight: 600;
+}
+
+.rtlmw button.mw-ap-wan-chip:hover:not(:disabled) {
+	filter: brightness(0.97);
+}
+
+.rtlmw button.mw-ap-wan-chip:disabled {
+	opacity: 0.55;
+	cursor: wait;
 }
 
 .rtlmw .mw-ap-list {

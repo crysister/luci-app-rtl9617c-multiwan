@@ -58,13 +58,14 @@ function fmtTimeShort(ts) {
 }
 
 /**
- * Render an interactive multi-series SVG area/line chart for WAN RX/TX/Total bps or RTT ms.
+ * Render an interactive multi-series area/line chart for WAN RX/TX/Total bps or RTT ms.
+ * Uses native HTML axis labels + pure-geometry SVG with vector-effect="non-scaling-stroke"
+ * so text, gridlines, strokes and hover markers never stretch or deform at any card width.
  */
 function renderTimeSeriesChart(history, wanList, metric, opts) {
 	var o = opts || {};
-	var W = 680, H = 220;
-	var padL = 56, padR = 16, padT = 16, padB = 28;
-	var plotW = W - padL - padR;
+	var W = 1000, H = 200;
+	var padT = 8, padB = 8;
 	var plotH = H - padT - padB;
 	var isRtt = (metric === 'rtt');
 	var samples = Array.isArray(history) ? history : [];
@@ -99,7 +100,7 @@ function renderTimeSeriesChart(history, wanList, metric, opts) {
 		return (Number(s.total_rx_bps) || 0) + (Number(s.total_tx_bps) || 0);
 	}
 
-	var maxY = isRtt ? 20 : 1000000;
+	var maxY = isRtt ? 10 : 10000;
 	samples.forEach(function(s) {
 		wanList.forEach(function(w) {
 			var v = sampleVal(s, w.id);
@@ -115,24 +116,26 @@ function renderTimeSeriesChart(history, wanList, metric, opts) {
 	maxY = maxY * 1.15;
 
 	var n = samples.length;
-	var xAt = function(i) { return padL + (i / Math.max(1, n - 1)) * plotW; };
+	var xAt = function(i) { return (i / Math.max(1, n - 1)) * W; };
 	var yAt = function(v) {
 		var clamped = Math.max(0, Math.min(maxY, Number(v) || 0));
 		return padT + plotH - (clamped / maxY) * plotH;
 	};
 
 	var defs = svgEl('defs');
-	wanList.forEach(function(w, idx) {
-		var col = wanColor(idx);
-		var grad = svgEl('linearGradient', {
-			id: 'mw-grad-' + idx + '-' + metric,
-			x1: '0%', y1: '0%', x2: '0%', y2: '100%'
-		}, [
-			svgEl('stop', { offset: '0%', 'stop-color': col, 'stop-opacity': '0.28' }),
-			svgEl('stop', { offset: '100%', 'stop-color': col, 'stop-opacity': '0.02' })
-		]);
-		defs.appendChild(grad);
-	});
+	if (!isRtt) {
+		wanList.forEach(function(w, idx) {
+			var col = wanColor(idx);
+			var grad = svgEl('linearGradient', {
+				id: 'mw-grad-' + idx + '-' + metric,
+				x1: '0%', y1: '0%', x2: '0%', y2: '100%'
+			}, [
+				svgEl('stop', { offset: '0%', 'stop-color': col, 'stop-opacity': '0.26' }),
+				svgEl('stop', { offset: '100%', 'stop-color': col, 'stop-opacity': '0.02' })
+			]);
+			defs.appendChild(grad);
+		});
+	}
 
 	var svg = svgEl('svg', {
 		viewBox: '0 0 ' + W + ' ' + H,
@@ -140,51 +143,44 @@ function renderTimeSeriesChart(history, wanList, metric, opts) {
 		preserveAspectRatio: 'none'
 	}, [ defs ]);
 
-	/* Horizontal gridlines + Y labels */
+	/* Horizontal gridlines (SVG) + crisp HTML Y-axis labels aligned by exact percentage */
+	var yAxis = E('div', { 'class': 'mw-chart-yaxis' });
 	var gridSteps = 4;
 	for (var gi = 0; gi <= gridSteps; gi++) {
 		var gv = (maxY * gi) / gridSteps;
 		var gy = yAt(gv);
+		var topPct = (gy / H) * 100;
 		svg.appendChild(svgEl('line', {
-			x1: padL, y1: gy.toFixed(1), x2: W - padR, y2: gy.toFixed(1),
-			'class': 'mw-svg-grid'
+			x1: 0, y1: gy.toFixed(2), x2: W, y2: gy.toFixed(2),
+			'class': 'mw-svg-grid',
+			'vector-effect': 'non-scaling-stroke'
 		}));
-		var lbl = isRtt ? (gv.toFixed(0) + ' ms') : fmtRateShort(gv);
-		svg.appendChild(svgEl('text', {
-			x: padL - 6, y: (gy + 4).toFixed(1),
-			'text-anchor': 'end',
-			'class': 'mw-svg-axis'
+		var lbl = isRtt
+			? ((maxY < 20 ? gv.toFixed(1) : gv.toFixed(0)) + ' ms')
+			: fmtRateShort(gv);
+		yAxis.appendChild(E('span', {
+			'class': 'mw-chart-ylabel',
+			'style': 'top:' + topPct.toFixed(2) + '%'
 		}, lbl));
 	}
 
-	/* X-axis timestamps (start, mid, end) */
-	var xIdxs = [0, Math.floor((n - 1) / 2), n - 1];
-	xIdxs.forEach(function(xi, pos) {
-		var anchor = pos === 0 ? 'start' : (pos === 2 ? 'end' : 'middle');
-		svg.appendChild(svgEl('text', {
-			x: xAt(xi).toFixed(1),
-			y: H - 6,
-			'text-anchor': anchor,
-			'class': 'mw-svg-axis'
-		}, fmtTimeShort(samples[xi].ts)));
-	});
-
-	/* Optional overflow threshold horizontal line */
+	/* Optional overflow threshold horizontal line + crisp HTML label */
+	var threshLabel = null;
 	if (o.thresholdBps && !isRtt) {
 		var ty = yAt(o.thresholdBps);
 		svg.appendChild(svgEl('line', {
-			x1: padL, y1: ty.toFixed(1), x2: W - padR, y2: ty.toFixed(1),
-			stroke: 'var(--mw-danger)', 'stroke-width': '1.2', 'stroke-dasharray': '5,4'
+			x1: 0, y1: ty.toFixed(2), x2: W, y2: ty.toFixed(2),
+			stroke: 'var(--mw-danger)', 'stroke-width': '1.25',
+			'stroke-dasharray': '5,4',
+			'vector-effect': 'non-scaling-stroke'
 		}));
-		svg.appendChild(svgEl('text', {
-			x: W - padR - 4, y: (ty - 4).toFixed(1),
-			'text-anchor': 'end',
-			fill: 'var(--mw-danger)',
-			'font-size': '10'
-		}, _('Overflow Threshold')));
+		threshLabel = E('span', {
+			'class': 'mw-chart-thresh-lbl',
+			'style': 'top:' + ((ty / H) * 100).toFixed(2) + '%'
+		}, _('Overflow Threshold'));
 	}
 
-	/* Per-WAN area + polyline */
+	/* Per-WAN area + non-scaling-stroke polyline */
 	wanList.forEach(function(w, idx) {
 		var col = wanColor(idx);
 		var pts = [];
@@ -207,12 +203,12 @@ function renderTimeSeriesChart(history, wanList, metric, opts) {
 			if (chunk.length < 2)
 				return;
 			var lineD = chunk.map(function(p, k) {
-				return (k === 0 ? 'M' : 'L') + p[0].toFixed(1) + ',' + p[1].toFixed(1);
+				return (k === 0 ? 'M' : 'L') + p[0].toFixed(2) + ',' + p[1].toFixed(2);
 			}).join(' ');
 			if (!isRtt) {
-				var baseY = (padT + plotH).toFixed(1);
-				var areaD = lineD + ' L' + chunk[chunk.length - 1][0].toFixed(1) + ',' + baseY +
-					' L' + chunk[0][0].toFixed(1) + ',' + baseY + ' Z';
+				var baseY = (padT + plotH).toFixed(2);
+				var areaD = lineD + ' L' + chunk[chunk.length - 1][0].toFixed(2) + ',' + baseY +
+					' L' + chunk[0][0].toFixed(2) + ',' + baseY + ' Z';
 				svg.appendChild(svgEl('path', {
 					d: areaD,
 					fill: 'url(#mw-grad-' + idx + '-' + metric + ')'
@@ -224,7 +220,8 @@ function renderTimeSeriesChart(history, wanList, metric, opts) {
 				stroke: col,
 				'stroke-width': '2',
 				'stroke-linejoin': 'round',
-				'stroke-linecap': 'round'
+				'stroke-linecap': 'round',
+				'vector-effect': 'non-scaling-stroke'
 			}));
 		});
 	});
@@ -232,7 +229,7 @@ function renderTimeSeriesChart(history, wanList, metric, opts) {
 	/* Aggregate dashed line when >= 2 WANs */
 	if (!isRtt && wanList.length >= 2) {
 		var aggD = samples.map(function(s, i) {
-			return (i === 0 ? 'M' : 'L') + xAt(i).toFixed(1) + ',' + yAt(aggVal(s)).toFixed(1);
+			return (i === 0 ? 'M' : 'L') + xAt(i).toFixed(2) + ',' + yAt(aggVal(s)).toFixed(2);
 		}).join(' ');
 		svg.appendChild(svgEl('path', {
 			d: aggD,
@@ -240,36 +237,43 @@ function renderTimeSeriesChart(history, wanList, metric, opts) {
 			stroke: 'var(--mw-text)',
 			'stroke-opacity': '0.55',
 			'stroke-width': '1.4',
-			'stroke-dasharray': '4,3'
+			'stroke-dasharray': '4,3',
+			'vector-effect': 'non-scaling-stroke'
 		}));
 	}
 
-	/* Interactive hover crosshair + tooltip */
-	var crossLine = svgEl('line', {
-		x1: 0, y1: padT, x2: 0, y2: padT + plotH,
-		stroke: 'var(--mw-muted)', 'stroke-width': '1', 'stroke-dasharray': '3,3',
-		style: 'display:none'
+	/* Interactive HTML hover crosshair + circular dots + smart-flipping tooltip */
+	var crossLine = E('div', { 'class': 'mw-chart-crosshair', 'style': 'display:none' });
+	var dotsLayer = E('div', { 'class': 'mw-chart-dots', 'style': 'display:none' });
+	var hoverDots = wanList.map(function(w, wi) {
+		var dot = E('span', {
+			'class': 'mw-chart-dot',
+			'style': 'background:' + wanColor(wi) + ';display:none'
+		});
+		dotsLayer.appendChild(dot);
+		return dot;
 	});
-	svg.appendChild(crossLine);
-
 	var tooltip = E('div', { 'class': 'mw-chart-tooltip', 'style': 'display:none' });
 
-	var overlay = svgEl('rect', {
-		x: padL, y: padT, width: plotW, height: plotH,
-		fill: 'transparent', style: 'cursor:crosshair'
-	});
-	overlay.addEventListener('mousemove', function(ev) {
-		var rect = svg.getBoundingClientRect();
+	var plotChildren = [ svg ];
+	if (threshLabel)
+		plotChildren.push(threshLabel);
+	plotChildren.push(crossLine, dotsLayer, tooltip);
+
+	var plotBox = E('div', { 'class': 'mw-chart-plot' }, plotChildren);
+
+	plotBox.addEventListener('mousemove', function(ev) {
+		var rect = plotBox.getBoundingClientRect();
 		if (!rect.width)
 			return;
-		var relX = ((ev.clientX - rect.left) / rect.width) * W;
-		var frac = Math.max(0, Math.min(1, (relX - padL) / plotW));
+		var frac = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
 		var idx = Math.round(frac * (n - 1));
 		var s = samples[idx];
-		var cx = xAt(idx);
-		crossLine.setAttribute('x1', cx.toFixed(1));
-		crossLine.setAttribute('x2', cx.toFixed(1));
+		var xPct = (idx / Math.max(1, n - 1)) * 100;
+
+		crossLine.style.left = xPct.toFixed(2) + '%';
 		crossLine.style.display = '';
+		dotsLayer.style.display = '';
 
 		var rows = [ E('div', { 'class': 'mw-tt-time' }, fmtTimeShort(s.ts)) ];
 		if (!isRtt && wanList.length >= 2) {
@@ -280,6 +284,16 @@ function renderTimeSeriesChart(history, wanList, metric, opts) {
 		}
 		wanList.forEach(function(w, wi) {
 			var v = sampleVal(s, w.id);
+			var dot = hoverDots[wi];
+			if (dot) {
+				if (v != null) {
+					dot.style.left = xPct.toFixed(2) + '%';
+					dot.style.top = ((yAt(v) / H) * 100).toFixed(2) + '%';
+					dot.style.display = '';
+				} else {
+					dot.style.display = 'none';
+				}
+			}
 			rows.push(E('div', { 'class': 'mw-tt-row' }, [
 				E('span', {}, [
 					E('span', { 'class': 'mw-pill-dot', 'style': 'background:' + wanColor(wi) }),
@@ -291,14 +305,29 @@ function renderTimeSeriesChart(history, wanList, metric, opts) {
 		tooltip.innerHTML = '';
 		rows.forEach(function(r) { tooltip.appendChild(r); });
 		tooltip.style.display = '';
-		var leftPct = Math.max(8, Math.min(72, (cx / W) * 100));
-		tooltip.style.left = leftPct + '%';
+		if (xPct > 60) {
+			tooltip.style.left = 'auto';
+			tooltip.style.right = (100 - xPct).toFixed(2) + '%';
+			tooltip.style.marginLeft = '0';
+			tooltip.style.marginRight = '10px';
+		} else {
+			tooltip.style.right = 'auto';
+			tooltip.style.left = xPct.toFixed(2) + '%';
+			tooltip.style.marginRight = '0';
+			tooltip.style.marginLeft = '10px';
+		}
 	});
-	overlay.addEventListener('mouseleave', function() {
+	plotBox.addEventListener('mouseleave', function() {
 		crossLine.style.display = 'none';
+		dotsLayer.style.display = 'none';
 		tooltip.style.display = 'none';
 	});
-	svg.appendChild(overlay);
+
+	/* Crisp HTML X-axis timestamps (start, mid, end) aligned with plotBox */
+	var xIdxs = [0, Math.floor((n - 1) / 2), n - 1];
+	var xAxis = E('div', { 'class': 'mw-chart-xaxis' }, xIdxs.map(function(xi) {
+		return E('span', {}, fmtTimeShort(samples[xi].ts));
+	}));
 
 	/* Legend */
 	var legendItems = wanList.map(function(w, wi) {
@@ -314,8 +343,8 @@ function renderTimeSeriesChart(history, wanList, metric, opts) {
 		]));
 	}
 
-	wrap.appendChild(svg);
-	wrap.appendChild(tooltip);
+	wrap.appendChild(E('div', { 'class': 'mw-chart-grid-box' }, [ yAxis, plotBox ]));
+	wrap.appendChild(xAxis);
 	wrap.appendChild(E('div', { 'class': 'mw-chart-legend' }, legendItems));
 	return wrap;
 }

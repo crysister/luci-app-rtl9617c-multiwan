@@ -337,11 +337,13 @@ while (true) {
 			let meta = compiled.service_meta[svc.id];
 			if (!meta || !meta.iface)
 				continue;
-			total_wans++;
+			let is_inet = topo.is_internet_wan_service(svc);
+			if (is_inet)
+				total_wans++;
 			let nif = netifd[meta.iface];
 			let l3_dev = (nif && nif.l3_device) || (nif && nif.device) || meta.l3_device || meta.device || '';
 			let st = state_wans[svc.id] || { status: (nif && nif.up) ? 'online' : 'offline', latency_ms: null, loss_pct: 0 };
-			if (st.status != 'offline' && nif && nif.up)
+			if (is_inet && st.status != 'offline' && nif && nif.up)
 				online_wans++;
 
 			let bc = hw.read_iface_bytes(l3_dev);
@@ -366,10 +368,12 @@ while (true) {
 			if (tx_util != null && tx_util > 100)
 				tx_util = 100;
 
-			total_rx_bps += rx_bps;
-			total_tx_bps += tx_bps;
-			total_down_mbps += (svc.down_mbps || 0);
-			total_up_mbps += (svc.up_mbps || 0);
+			if (is_inet) {
+				total_rx_bps += rx_bps;
+				total_tx_bps += tx_bps;
+				total_down_mbps += (svc.down_mbps || 0);
+				total_up_mbps += (svc.up_mbps || 0);
+			}
 
 			let hw_out = (fe_flows.by_out && fe_flows.by_out[l3_dev]) ? fe_flows.by_out[l3_dev] : 0;
 			let hw_in = (fe_flows.by_in && fe_flows.by_in[l3_dev]) ? fe_flows.by_in[l3_dev] : 0;
@@ -377,6 +381,9 @@ while (true) {
 			wan_tel[svc.id] = {
 				id: svc.id,
 				name: svc.name,
+				type: svc.type,
+				defaultroute: svc.defaultroute !== false,
+				is_internet: is_inet,
 				device: l3_dev,
 				status: st.status,
 				up: !!(nif && nif.up),
@@ -393,25 +400,27 @@ while (true) {
 				loss_pct: st.loss_pct || 0,
 				hw_flows: hw_out + hw_in
 			};
-			hist_wans[svc.id] = {
-				rx_bps: rx_bps,
-				tx_bps: tx_bps,
-				latency_ms: st.latency_ms
-			};
+			if (is_inet) {
+				hist_wans[svc.id] = {
+					rx_bps: rx_bps,
+					tx_bps: tx_bps,
+					latency_ms: st.latency_ms
+				};
 
-			/* Stage 3: Feed 2s normalized feature frame into per-WAN 1D-TCN rolling sequence */
-			if (st.latency_ms != null && st.latency_ms > 0) {
-				if (!exists(wan_base_rtts, svc.id) || st.latency_ms < wan_base_rtts[svc.id])
-					wan_base_rtts[svc.id] = st.latency_ms;
-				else
-					wan_base_rtts[svc.id] = wan_base_rtts[svc.id] * 0.995 + st.latency_ms * 0.005;
+				/* Stage 3: Feed 2s normalized feature frame into per-WAN 1D-TCN rolling sequence (Internet WANs only) */
+				if (st.latency_ms != null && st.latency_ms > 0) {
+					if (!exists(wan_base_rtts, svc.id) || st.latency_ms < wan_base_rtts[svc.id])
+						wan_base_rtts[svc.id] = st.latency_ms;
+					else
+						wan_base_rtts[svc.id] = wan_base_rtts[svc.id] * 0.995 + st.latency_ms * 0.005;
+				}
+				let frame = learn.build_tcn_feature_frame(wan_tel[svc.id], svc, wan_base_rtts[svc.id]);
+				if (!exists(wan_tcn_seqs, svc.id))
+					wan_tcn_seqs[svc.id] = [];
+				push(wan_tcn_seqs[svc.id], frame);
+				if (length(wan_tcn_seqs[svc.id]) > 20)
+					shift(wan_tcn_seqs[svc.id]);
 			}
-			let frame = learn.build_tcn_feature_frame(wan_tel[svc.id], svc, wan_base_rtts[svc.id]);
-			if (!exists(wan_tcn_seqs, svc.id))
-				wan_tcn_seqs[svc.id] = [];
-			push(wan_tcn_seqs[svc.id], frame);
-			if (length(wan_tcn_seqs[svc.id]) > 20)
-				shift(wan_tcn_seqs[svc.id]);
 		}
 
 		/* Evaluate per-pool overflow & lowest_latency hysteresis */
@@ -488,8 +497,7 @@ while (true) {
 		let do_learn = one_shot || (last_learn_ts == 0) || ((now - last_learn_ts) >= 6);
 		if (do_learn) {
 			last_learn_ts = now;
-			if (!cached_catalog)
-				cached_catalog = catalog_mod.load_app_catalog();
+			cached_catalog = catalog_mod.load_app_catalog();
 
 			let delta = learn.read_audit_log_delta_file(learn.DPI_AUDIT_LOG, learn_mem.last_seq, 512);
 			let raw_flows = access(learn.DPI_FLOWS_PROC, 'r') ? readfile(learn.DPI_FLOWS_PROC) : null;
@@ -501,12 +509,13 @@ while (true) {
 				if (length(lres.nft_cmds) > 0)
 					apply_nft_batch(lres.nft_cmds);
 
-				/* L3a: Pure-C11 1D-TCN congestion forecaster & idle-time L2-anchored SGD */
+				/* L3a: Pure-C11 1D-TCN congestion forecaster & idle-time L2-anchored SGD (Internet WANs only) */
 				if (g.learn_tcn_enabled && access(learn.TCN_BIN, 'x')) {
 					let online_seqs = {};
 					let base_ws = {};
 					for (let sid in keys(wan_tel)) {
-						if (wan_tel[sid].status != 'offline' && exists(wan_tcn_seqs, sid)) {
+						if (topo.is_internet_wan_service(svc_by_id[sid]) &&
+						    wan_tel[sid].status != 'offline' && exists(wan_tcn_seqs, sid)) {
 							online_seqs[sid] = wan_tcn_seqs[sid];
 							base_ws[sid] = (svc_by_id[sid] && svc_by_id[sid].weight) ? svc_by_id[sid].weight : 1;
 						}
@@ -526,11 +535,12 @@ while (true) {
 					need_reload_rules = true;
 				}
 
-				/* L3b: Low-budget hot-/24 RTT affinity probing (<= 3 probes/min, opt-in) */
+				/* L3b: Low-budget hot-/24 RTT affinity probing (<= 3 probes/min, opt-in, Internet WANs only) */
 				if (g.learn_affinity_probe) {
 					let online_devs = [];
 					for (let sid in keys(wan_tel)) {
-						if (wan_tel[sid].status != 'offline' && wan_tel[sid].up && wan_tel[sid].device != '')
+						if (topo.is_internet_wan_service(svc_by_id[sid]) &&
+						    wan_tel[sid].status != 'offline' && wan_tel[sid].up && wan_tel[sid].device != '')
 							push(online_devs, { id: sid, dev: wan_tel[sid].device });
 					}
 					if (length(online_devs) >= 2) {
@@ -566,15 +576,25 @@ while (true) {
 				ap_state = autopilot.load_autopilot_state() || autopilot.make_autopilot_state(now, g.autopilot_trial_hours);
 				ap_dirty = false;
 			}
+			if (autopilot.prune_ineligible_wans(ap_state, cfg)) {
+				autopilot.save_autopilot_state(ap_state, topo.AUTOPILOT_PERSIST_PATH);
+				last_ap_flush_ts = now;
+				ap_dirty = false;
+				if (g.autopilot_enabled && (g.autopilot_mode || 'auto') == 'auto')
+					need_reload_rules = true;
+			}
 			if (g.autopilot_enabled) {
 				ap_state.trial_hours = g.autopilot_trial_hours;
 				autopilot.ingest_dpi_candidates(ap_state, delta.events, dpi_flows, cached_catalog, cfg, learn_mem.shared_cdn_ips, now);
 				ap_dirty = true;
 
+				let ap_ok_wans = autopilot.eligible_autopilot_wans(cfg);
 				let wan_specs = [];
 				let online_wids = [];
 				for (let sid in keys(wan_tel)) {
-					if (wan_tel[sid].status != 'offline' && wan_tel[sid].up && wan_tel[sid].device != '') {
+					if (topo.is_internet_wan_service(svc_by_id[sid]) &&
+					    (ap_ok_wans == null || exists(ap_ok_wans, sid)) &&
+					    wan_tel[sid].status != 'offline' && wan_tel[sid].up && wan_tel[sid].device != '') {
 						let meta = compiled.service_meta[sid] || {};
 						let nif = meta.iface ? netifd[meta.iface] : null;
 						push(online_wids, sid);

@@ -100,7 +100,8 @@ return view.extend({
 			return E('label', { 'class': 'mw-pill' }, [ chk, E('span', {}, c.name || c.id) ]);
 		}));
 
-		var fSearch = E('input', { 'type': 'text', 'placeholder': _('Search 378 apps (e.g. WeChat, Bilibili, Steam, Honor of Kings)...') });
+		var appCnt = (appCatalog && appCatalog.app_count) || allApps.length;
+		var fSearch = E('input', { 'type': 'text', 'placeholder': _('Search %d apps (e.g. WeChat, Bilibili, Steam, Honor of Kings)...').format(appCnt) });
 		var appGrid = E('div', { 'class': 'mw-app-list', 'style': 'max-height:140px' });
 		function drawApps() {
 			var q = (fSearch.value || '').trim().toLowerCase();
@@ -136,7 +137,7 @@ return view.extend({
 					catPills
 				]) : '',
 				allApps.length ? E('div', { 'class': 'mw-field', 'style': 'margin-bottom:8px' }, [
-					E('label', {}, _('Match Specific Apps')),
+					E('label', {}, _('Match Specific Apps (%d in catalog)').format(appCnt)),
 					fSearch,
 					E('div', { 'style': 'margin-top:6px' }, appGrid)
 				]) : '',
@@ -291,7 +292,9 @@ return view.extend({
 			});
 		}
 
-		var memRows = routeSvcs.filter(function(s) { return s.defaultroute !== false; }).map(function(s) {
+		var memRows = routeSvcs.filter(function(s) {
+			return s.defaultroute !== false && s.type !== 'iptv' && s.type !== 'voip';
+		}).map(function(s) {
 			var inPool = existingMem[s.id] || (!isEdit && s.enabled ? { priority: s.priority || 10, weight: s.weight || 1 } : null);
 			var chk = E('input', { 'type': 'checkbox', 'checked': inPool ? 'checked' : null });
 			var fPrio = E('input', { 'type': 'number', 'min': '1', 'max': '1000', 'value': String(inPool ? inPool.priority : (s.priority || 10)) });
@@ -473,7 +476,7 @@ return view.extend({
 			E('option', { 'value': 'reject', 'selected': r.on_offline === 'reject' ? 'selected' : null }, _('Strict Reject (Kill-Switch: never leak to other WAN)'))
 		]);
 
-		/* Stage 2: App Category chips + 378-App searchable multi-select picker + Custom Domains */
+		/* Stage 2: App Category chips + searchable multi-select app picker + Custom Domains */
 		var catList = (appCatalog && appCatalog.categories) || [];
 		var appList = (appCatalog && appCatalog.apps) || [];
 		var appById = {};
@@ -815,7 +818,7 @@ return view.extend({
 		var presentPorts = (st && st.present_ports) || ['lan1', 'lan2', 'lan3', 'lan4'];
 		var wanUplinkPorts = (st && st.wan_uplink_ports) || [];
 		var routeSvcs = services.filter(function(s) { return mw.isRouteMode(s.mode); });
-		var activeRouteSvcs = routeSvcs.filter(function(s) { return s.enabled && s.defaultroute !== false; });
+		var activeRouteSvcs = services.filter(function(s) { return mw.isInternetWan(s); });
 		var unboundExisting = ((st && st.existing_wans) || []).filter(function(ew) { return !ew.bound_service_id; });
 		var svcNameMap = {};
 		services.forEach(function(s) { svcNameMap[s.id] = s.name || s.id; });
@@ -1614,13 +1617,14 @@ return view.extend({
 				]);
 			}));
 
+			var appSumCount = (st && st.app_catalog_summary && st.app_catalog_summary.app_count) || 0;
 			rootSlot.appendChild(E('div', { 'class': 'mw-header is-tiered' }, [
 				E('div', { 'class': 'mw-header-top' }, [
 					E('div', { 'class': 'mw-header-title' }, [
 						E('div', { 'class': 'mw-eyebrow' }, _('Pro Mode · Policy Engine & Data Plane')),
 						E('h2', {}, _('Multi-WAN Pools, App/Domain Rules & ISP Databases')),
 						E('p', { 'class': 'mw-subtitle' },
-							_('Combine dynamic sliding-timeout Session Persistence, 378-app & wildcard domain rules with Per-WAN Split DNS, built-in China ISP CIDRs, and P2P aggregation at 0% CPU FE hardware offload.'))
+							_('Combine dynamic sliding-timeout Session Persistence, %d-app & wildcard domain rules with Per-WAN Split DNS, built-in China ISP CIDRs, and P2P aggregation at 0% CPU FE hardware offload.').format(appSumCount))
 					]),
 					E('div', { 'class': 'mw-header-pin' }, [ mw.buildModeToggle('pro', renderAll) ])
 				]),

@@ -1374,8 +1374,8 @@ msgstr "中国电信（CT）"
 msgid "China Unicom (CU)"
 msgstr "中国联通（CU）"
 
-msgid "Combine dynamic sliding-timeout Session Persistence, 378-app & wildcard domain rules with Per-WAN Split DNS, built-in China ISP CIDRs, and P2P aggregation at 0% CPU FE hardware offload."
-msgstr "融合动态滑动超时智能会话保持、378 款应用与泛域名按 WAN 分流解析、内置运营商 CIDR 库及 P2P 多线聚合，全程 0% CPU FE 硬件加速。"
+msgid "Combine dynamic sliding-timeout Session Persistence, %d-app & wildcard domain rules with Per-WAN Split DNS, built-in China ISP CIDRs, and P2P aggregation at 0% CPU FE hardware offload."
+msgstr "融合动态滑动超时智能会话保持、%d 款应用与泛域名按 WAN 分流解析、内置运营商 CIDR 库及 P2P 多线聚合，全程 0% CPU FE 硬件加速。"
 
 msgid "Custom Destination IP-Set"
 msgstr "自定义目标地址集"
@@ -2067,8 +2067,8 @@ msgstr "已有固定规则"
 msgid "Match App Categories (Optional)"
 msgstr "按热门应用分类匹配（可选）"
 
-msgid "Match Specific Apps"
-msgstr "搜索并勾选具体应用（378 款特征库）"
+msgid "Match Specific Apps (%d in catalog)"
+msgstr "搜索并勾选具体应用（%d 款特征库）"
 
 msgid "Match Website Domains (Optional)"
 msgstr "按网站泛域名匹配（可选）"
@@ -2241,8 +2241,8 @@ msgstr "场景模式"
 msgid "Scene activated:"
 msgstr "已启用分流场景："
 
-msgid "Search 378 apps (e.g. WeChat, Bilibili, Steam, Honor of Kings)..."
-msgstr "搜索 378 款应用（如 微信、B站、Steam、王者荣耀）…"
+msgid "Search %d apps (e.g. WeChat, Bilibili, Steam, Honor of Kings)..."
+msgstr "搜索 %d 款应用（如 微信、B站、Steam、王者荣耀）…"
 
 msgid "Shared CDN Guarded"
 msgstr "共享 CDN 已免疫"
@@ -3227,3 +3227,24 @@ msgstr "二层桥接硬件卸载缺少 flowtable 端口绑定"
 
 msgid "Click Apply Now or ensure the bridge interface is in a firewall zone with Hardware Flow Offloading enabled."
 msgstr "请点击「立即应用」，或确认该网桥接口已加入开启硬件流卸载的防火墙区域。"
+
+msgid "Trial Lines"
+msgstr "试跑线路"
+
+msgid "Click a broadband line to include or exclude it from Auto-Pilot trials (IPTV/VoIP are always excluded)."
+msgstr "点击宽带线路可加入或排除出智能试跑（IPTV / VoIP 内网专线始终自动排除）。"
+
+msgid "Enable at least 2 broadband lines for trial comparison"
+msgstr "至少保留 2 条参与试跑的宽带线路才可进行对比"
+
+msgid "Excluded from Auto-Pilot trial:"
+msgstr "已从智能试跑中排除："
+
+msgid "Re-included in Auto-Pilot trial:"
+msgstr "已重新加入智能试跑："
+
+msgid "Participating Broadband Lines (uncheck to exclude from trial)"
+msgstr "参与试跑的宽带线路（取消勾选即可排除）"
+
+msgid "No eligible Internet broadband lines configured."
+msgstr "尚未配置可用的互联网宽带线路。"

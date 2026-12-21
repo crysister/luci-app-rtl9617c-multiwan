@@ -1366,7 +1366,7 @@ msgstr ""
 msgid "China Unicom (CU)"
 msgstr ""
 
-msgid "Combine dynamic sliding-timeout Session Persistence, 378-app & wildcard domain rules with Per-WAN Split DNS, built-in China ISP CIDRs, and P2P aggregation at 0% CPU FE hardware offload."
+msgid "Combine dynamic sliding-timeout Session Persistence, %d-app & wildcard domain rules with Per-WAN Split DNS, built-in China ISP CIDRs, and P2P aggregation at 0% CPU FE hardware offload."
 msgstr ""
 
 msgid "Custom Destination IP-Set"
@@ -2059,7 +2059,7 @@ msgstr ""
 msgid "Match App Categories (Optional)"
 msgstr ""
 
-msgid "Match Specific Apps"
+msgid "Match Specific Apps (%d in catalog)"
 msgstr ""
 
 msgid "Match Website Domains (Optional)"
@@ -2233,7 +2233,7 @@ msgstr ""
 msgid "Scene activated:"
 msgstr ""
 
-msgid "Search 378 apps (e.g. WeChat, Bilibili, Steam, Honor of Kings)..."
+msgid "Search %d apps (e.g. WeChat, Bilibili, Steam, Honor of Kings)..."
 msgstr ""
 
 msgid "Shared CDN Guarded"
@@ -3218,4 +3218,25 @@ msgid "L2 Bridge hardware offload is missing flowtable port bindings"
 msgstr ""
 
 msgid "Click Apply Now or ensure the bridge interface is in a firewall zone with Hardware Flow Offloading enabled."
+msgstr ""
+
+msgid "Trial Lines"
+msgstr ""
+
+msgid "Click a broadband line to include or exclude it from Auto-Pilot trials (IPTV/VoIP are always excluded)."
+msgstr ""
+
+msgid "Enable at least 2 broadband lines for trial comparison"
+msgstr ""
+
+msgid "Excluded from Auto-Pilot trial:"
+msgstr ""
+
+msgid "Re-included in Auto-Pilot trial:"
+msgstr ""
+
+msgid "Participating Broadband Lines (uncheck to exclude from trial)"
+msgstr ""
+
+msgid "No eligible Internet broadband lines configured."
 msgstr ""

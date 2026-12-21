@@ -317,13 +317,89 @@ export function ingest_dpi_candidates(ap, events, dpi_flows, app_catalog, raw_cf
 }
 
 /**
+ * Return a lookup map of user-excluded WAN service IDs from global.autopilot_exclude_wans.
+ */
+export function build_autopilot_exclude_map(raw_cfg) {
+	let g = (raw_cfg && raw_cfg.global) ? raw_cfg.global : {};
+	let ex = {};
+	for (let raw in topo.as_list(g.autopilot_exclude_wans)) {
+		let id = topo.valid_id(raw);
+		if (id)
+			ex[id] = true;
+	}
+	return ex;
+}
+
+/**
+ * Return a lookup map of service IDs eligible to participate in Auto-Pilot Smart Trial.
+ * Strictly excludes IPTV, VoIP, disabled services, L2 bridges, defaultroute=0 intranet lines,
+ * and any WAN explicitly listed in global.autopilot_exclude_wans.
+ * Returns null only when raw_cfg.services is absent (unit-test synthetic calls without service list).
+ */
+export function eligible_autopilot_wans(raw_cfg) {
+	if (!raw_cfg || type(raw_cfg.services) != 'array')
+		return null;
+	let ex = build_autopilot_exclude_map(raw_cfg);
+	let ok = {};
+	for (let s in raw_cfg.services) {
+		if (topo.is_internet_wan_service(s) && !exists(ex, s.id))
+			ok[s.id] = true;
+	}
+	return ok;
+}
+
+/**
+ * Strip any stale ineligible WANs (e.g. IPTV/VoIP/defaultroute=0/deleted lines) from
+ * persisted Auto-Pilot candidate ledgers, resetting decisions tainted by ineligible lines.
+ */
+export function prune_ineligible_wans(ap, raw_cfg) {
+	let ok = eligible_autopilot_wans(raw_cfg);
+	if (!ap || !ap.candidates || ok == null)
+		return false;
+	let changed = false;
+	for (let k in keys(ap.candidates)) {
+		let c = ap.candidates[k];
+		if (!c)
+			continue;
+		if (type(c.wans) == 'object') {
+			for (let wid in keys(c.wans)) {
+				if (!exists(ok, wid)) {
+					delete c.wans[wid];
+					changed = true;
+				}
+			}
+		}
+		let rec_bad = (c.recommended_wan && c.recommended_wan != '' && !exists(ok, c.recommended_wan));
+		let run_bad = (c.runner_up_wan && c.runner_up_wan != '' && !exists(ok, c.runner_up_wan));
+		let rem_wans = type(c.wans) == 'object' ? length(keys(c.wans)) : 0;
+		if (rec_bad || run_bad || ((c.status == 'classified' || c.status == 'suggested') && rem_wans < 2)) {
+			c.recommended_wan = '';
+			c.runner_up_wan = '';
+			c.win_streak = 0;
+			c.gain_ms = 0;
+			c.confidence = 0;
+			if (c.status == 'classified' || c.status == 'suggested')
+				c.status = 'trialing';
+			changed = true;
+		}
+	}
+	return changed;
+}
+
+/**
  * Pick up to remaining per-minute budget candidates to probe across online WANs.
  * Prioritizes high-hit applications that still need samples during the trial window.
  */
 export function pick_autopilot_probe_targets(ap, raw_cfg, online_wan_ids, now) {
 	let ts = now || time();
 	let g = (raw_cfg && raw_cfg.global) ? raw_cfg.global : {};
-	if (!ap || !ap.candidates || !online_wan_ids || length(online_wan_ids) < 2)
+	let ok_wans = eligible_autopilot_wans(raw_cfg);
+	let eff_wans = [];
+	for (let wid in (online_wan_ids || [])) {
+		if (ok_wans == null || exists(ok_wans, wid))
+			push(eff_wans, wid);
+	}
+	if (!ap || !ap.candidates || length(eff_wans) < 2)
 		return [];
 
 	let budget = topo.clamp_int(g.autopilot_probe_budget, 1, 10, 3);
@@ -345,7 +421,7 @@ export function pick_autopilot_probe_targets(ap, raw_cfg, online_wan_ids, now) {
 			continue;
 
 		let min_n = 999999;
-		for (let wid in online_wan_ids) {
+		for (let wid in eff_wans) {
 			let w = (c.wans && c.wans[wid]) ? c.wans[wid] : null;
 			let n = w ? ((w.ok || 0) + (w.fail || 0)) : 0;
 			if (n < min_n)
@@ -403,9 +479,35 @@ export function record_autopilot_probe(ap, key, probe_results, raw_cfg, now) {
 	let c = ap.candidates[key];
 	if (!c.wans)
 		c.wans = {};
+	let ok_wans = eligible_autopilot_wans(raw_cfg);
+	let prev_status = c.status;
+	let prev_wan = c.recommended_wan || '';
+	let pruned = false;
+
+	if (ok_wans != null) {
+		for (let ewid in keys(c.wans)) {
+			if (!exists(ok_wans, ewid)) {
+				delete c.wans[ewid];
+				pruned = true;
+			}
+		}
+		if ((c.recommended_wan && !exists(ok_wans, c.recommended_wan)) ||
+		    (c.runner_up_wan && !exists(ok_wans, c.runner_up_wan))) {
+			c.recommended_wan = '';
+			c.runner_up_wan = '';
+			c.win_streak = 0;
+			c.gain_ms = 0;
+			c.confidence = 0;
+			if (c.status == 'classified' || c.status == 'suggested')
+				c.status = 'trialing';
+			pruned = true;
+		}
+	}
 
 	let any_obs = false;
 	for (let wid in keys(probe_results || {})) {
+		if (ok_wans != null && !exists(ok_wans, wid))
+			continue;
 		let r = probe_results[wid];
 		if (!r)
 			continue;
@@ -448,8 +550,10 @@ export function record_autopilot_probe(ap, key, probe_results, raw_cfg, now) {
 			w.rtt_max = round1(w.rtt_max);
 	}
 
-	if (!any_obs)
-		return { changed: false, status: c.status };
+	if (!any_obs) {
+		let changed0 = pruned && ((c.status != prev_status) || ((c.recommended_wan || '') != prev_wan));
+		return { changed: changed0, status: c.status, recommended_wan: c.recommended_wan || '', gain_ms: c.gain_ms || 0 };
+	}
 
 	ap.probe_rounds = (ap.probe_rounds || 0) + 1;
 	c.last_probed = ts;
@@ -466,6 +570,8 @@ export function record_autopilot_probe(ap, key, probe_results, raw_cfg, now) {
 	/* Rank WANs with enough samples (allow fast-track at max(3, min_samples/2) if advantage >= 2x) */
 	let ranked = [];
 	for (let wid in keys(c.wans)) {
+		if (ok_wans != null && !exists(ok_wans, wid))
+			continue;
 		let w = c.wans[wid];
 		let tot = (w.ok || 0) + (w.fail || 0);
 		if (tot <= 0)
@@ -481,8 +587,22 @@ export function record_autopilot_probe(ap, key, probe_results, raw_cfg, now) {
 			score: wan_composite_score(w)
 		});
 	}
-	if (length(ranked) < 2)
-		return { changed: false, status: c.status };
+	if (length(ranked) < 2) {
+		if (c.status == 'classified' || c.status == 'suggested') {
+			c.status = 'trialing';
+			c.recommended_wan = '';
+			c.runner_up_wan = '';
+			c.win_streak = 0;
+			c.gain_ms = 0;
+			c.confidence = 0;
+		}
+		return {
+			changed: (c.status != prev_status) || ((c.recommended_wan || '') != prev_wan),
+			status: c.status,
+			recommended_wan: c.recommended_wan || '',
+			gain_ms: c.gain_ms || 0
+		};
+	}
 
 	sort(ranked, (a, b) => a.score - b.score);
 	let best = ranked[0];
@@ -495,9 +615,6 @@ export function record_autopilot_probe(ap, key, probe_results, raw_cfg, now) {
 	let enough_samples = (min_n_pair >= min_samples) ||
 		(min_n_pair >= fast_min && score_gap >= (min_adv * 2.0) && best.fail == 0);
 	let clear_win = (best.ok > 0) && (score_gap >= min_adv || sr_gap >= 0.10);
-
-	let prev_status = c.status;
-	let prev_wan = c.recommended_wan || '';
 
 	if (enough_samples && clear_win) {
 		if (c.recommended_wan == best.id)
@@ -562,9 +679,10 @@ export function build_autopilot_virtual_rules(ap, raw_cfg, health_map) {
 	if (!ap || !ap.candidates)
 		return [];
 
+	let ok_wans = eligible_autopilot_wans(raw_cfg);
 	let svc_ok = {};
 	for (let s in ((raw_cfg && raw_cfg.services) || [])) {
-		if (!s.enabled || !topo.is_route_mode(s.mode) || s.defaultroute === false)
+		if (!topo.is_internet_wan_service(s) || (ok_wans != null && !exists(ok_wans, s.id)))
 			continue;
 		let h = health_map ? health_map[s.id] : null;
 		if (!h || h.status != 'offline')
@@ -579,6 +697,19 @@ export function build_autopilot_virtual_rules(ap, raw_cfg, health_map) {
 		let wid = c.recommended_wan || '';
 		if (!wid || !exists(svc_ok, wid))
 			continue;
+		if (ok_wans != null) {
+			if (c.runner_up_wan && c.runner_up_wan != '' && !exists(ok_wans, c.runner_up_wan))
+				continue;
+			if (type(c.wans) == 'object') {
+				let elig_cnt = 0;
+				for (let cw in keys(c.wans)) {
+					if (exists(ok_wans, cw))
+						elig_cnt++;
+				}
+				if (elig_cnt < 2)
+					continue;
+			}
+		}
 		if (!exists(by_wan, wid))
 			by_wan[wid] = { svc_id: wid, domains: [], apps: [], entries: [] };
 		let b = by_wan[wid];
@@ -635,26 +766,52 @@ export function build_autopilot_snapshot(ap, raw_cfg, compiled, health_map, now)
 	let items = [];
 	let cnt_classified = 0, cnt_suggested = 0, cnt_trialing = 0, cnt_cdn_skip = 0;
 	let gain_sum = 0.0, gain_cnt = 0;
+	let ok_wans = eligible_autopilot_wans(raw_cfg);
 
 	for (let k in keys(state.candidates || {})) {
 		let c = state.candidates[k];
 		if (!c)
 			continue;
-		if (c.status == 'classified') {
+		let clean_wans = {};
+		for (let wid in keys(c.wans || {})) {
+			if (ok_wans == null || exists(ok_wans, wid))
+				clean_wans[wid] = c.wans[wid];
+		}
+		let c_status = c.status || 'trialing';
+		let c_rec = c.recommended_wan || '';
+		let c_run = c.runner_up_wan || '';
+		let c_gain = c.gain_ms || 0;
+		let c_conf = c.confidence || 0;
+		let c_streak = c.win_streak || 0;
+		if (ok_wans != null) {
+			let rec_bad = (c_rec != '' && !exists(ok_wans, c_rec));
+			let run_bad = (c_run != '' && !exists(ok_wans, c_run));
+			let rem_cnt = length(keys(clean_wans));
+			if (rec_bad || run_bad || ((c_status == 'classified' || c_status == 'suggested') && rem_cnt < 2)) {
+				c_rec = '';
+				c_run = '';
+				c_gain = 0;
+				c_conf = 0;
+				c_streak = 0;
+				if (c_status == 'classified' || c_status == 'suggested')
+					c_status = 'trialing';
+			}
+		}
+		if (c_status == 'classified') {
 			cnt_classified++;
-			if ((c.gain_ms || 0) > 0) {
-				gain_sum += c.gain_ms;
+			if (c_gain > 0) {
+				gain_sum += c_gain;
 				gain_cnt++;
 			}
-		} else if (c.status == 'suggested') {
+		} else if (c_status == 'suggested') {
 			cnt_suggested++;
-			if ((c.gain_ms || 0) > 0) {
-				gain_sum += c.gain_ms;
+			if (c_gain > 0) {
+				gain_sum += c_gain;
 				gain_cnt++;
 			}
-		} else if (c.status == 'shared_cdn_skip') {
+		} else if (c_status == 'shared_cdn_skip') {
 			cnt_cdn_skip++;
-		} else if (c.status == 'trialing') {
+		} else if (c_status == 'trialing') {
 			cnt_trialing++;
 		}
 		push(items, {
@@ -672,13 +829,13 @@ export function build_autopilot_snapshot(ap, raw_cfg, compiled, health_map, now)
 			last_probed: c.last_probed || 0,
 			shared_cdn: !!c.shared_cdn,
 			override_rule: c.override_rule || '',
-			status: c.status || 'trialing',
-			recommended_wan: c.recommended_wan || '',
-			runner_up_wan: c.runner_up_wan || '',
-			gain_ms: c.gain_ms || 0,
-			confidence: c.confidence || 0,
-			win_streak: c.win_streak || 0,
-			wans: c.wans || {}
+			status: c_status,
+			recommended_wan: c_rec,
+			runner_up_wan: c_run,
+			gain_ms: c_gain,
+			confidence: c_conf,
+			win_streak: c_streak,
+			wans: clean_wans
 		});
 	}
 
@@ -700,6 +857,7 @@ export function build_autopilot_snapshot(ap, raw_cfg, compiled, health_map, now)
 		enabled: !!g.autopilot_enabled,
 		mode: g.autopilot_mode || 'auto',
 		trial_hours: trial_h,
+		excluded_wans: sort(keys(build_autopilot_exclude_map(raw_cfg))),
 		started_at: state.started_at || ts,
 		updated_at: state.updated_at || ts,
 		elapsed_sec: elapsed_sec,
@@ -829,14 +987,30 @@ export function export_config_payload(raw_cfg, ap, opts) {
 	for (let er in ((raw_cfg && raw_cfg.rules) || []))
 		used_ids[er.id] = true;
 
+	let ok_wans = eligible_autopilot_wans(raw_cfg);
 	let ap_rules = [];
 	for (let k in keys((ap && ap.candidates) || {})) {
 		let c = ap.candidates[k];
 		if (!c || (c.status != 'classified' && c.status != 'suggested'))
 			continue;
+		if (ok_wans != null) {
+			if (!c.recommended_wan || !exists(ok_wans, c.recommended_wan))
+				continue;
+			if (c.runner_up_wan && c.runner_up_wan != '' && !exists(ok_wans, c.runner_up_wan))
+				continue;
+		}
 		let rule = candidate_to_rule(c, used_ids);
-		if (rule)
+		if (rule) {
+			if (ok_wans != null && rule._autopilot_evidence && type(rule._autopilot_evidence.wans) == 'object') {
+				let cw = {};
+				for (let wid in keys(rule._autopilot_evidence.wans)) {
+					if (exists(ok_wans, wid))
+						cw[wid] = rule._autopilot_evidence.wans[wid];
+				}
+				rule._autopilot_evidence.wans = cw;
+			}
 			push(ap_rules, rule);
+		}
 	}
 	sort(ap_rules, (a, b) => ((b._autopilot_evidence.gain_ms || 0) - (a._autopilot_evidence.gain_ms || 0)));
 
@@ -1127,7 +1301,7 @@ export function build_scene_preset_plan(req, raw_cfg) {
 
 	let svcs = [];
 	for (let s in ((raw_cfg && raw_cfg.services) || [])) {
-		if (s.enabled && topo.is_route_mode(s.mode) && s.defaultroute !== false)
+		if (topo.is_internet_wan_service(s))
 			push(svcs, s);
 	}
 	if (length(svcs) == 0)

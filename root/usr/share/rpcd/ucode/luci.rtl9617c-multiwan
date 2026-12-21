@@ -3,7 +3,7 @@
 // RPCD ucode plugin exposing luci.rtl9617c-multiwan status, topology preview, apply, rollback & failover controls.
 'use strict';
 
-import { access, mkdir, popen, readfile, rename, writefile } from 'fs';
+import { access, mkdir, popen, readfile, rename, unlink, writefile } from 'fs';
 import { cursor } from 'uci';
 import * as topo from 'rtl9617c.multiwan_topo';
 import * as nft from 'rtl9617c.multiwan_nft';
@@ -193,6 +193,7 @@ function build_status(u) {
 		app_catalog_summary: {
 			version: app_cat.version,
 			source_kind: app_cat.source_kind,
+			custom: !!app_cat.custom,
 			app_count: app_cat.app_count,
 			category_count: length(app_cat.categories)
 		},
@@ -293,14 +294,20 @@ function build_telemetry_fallback(u) {
 		let l3_dev = (nif && nif.l3_device) || (nif && nif.device) || meta.l3_device || meta.device || '';
 		let bc = hw.read_iface_bytes(l3_dev);
 		let wst = (trk.wans && trk.wans[s.id]) ? trk.wans[s.id] : { status: (nif && nif.up) ? 'online' : 'offline', latency_ms: null, loss_pct: 0 };
-		total++;
-		if (wst.status != 'offline' && nif && nif.up)
-			online++;
-		down_sum += (s.down_mbps || 0);
-		up_sum += (s.up_mbps || 0);
+		let is_inet = topo.is_internet_wan_service(s);
+		if (is_inet) {
+			total++;
+			if (wst.status != 'offline' && nif && nif.up)
+				online++;
+			down_sum += (s.down_mbps || 0);
+			up_sum += (s.up_mbps || 0);
+		}
 		wans[s.id] = {
 			id: s.id,
 			name: s.name,
+			type: s.type,
+			defaultroute: s.defaultroute !== false,
+			is_internet: is_inet,
 			device: l3_dev,
 			status: wst.status,
 			up: !!(nif && nif.up),
@@ -558,7 +565,7 @@ return {
 					'autopilot_enabled', 'autopilot_mode', 'autopilot_trial_hours',
 					'autopilot_min_samples', 'autopilot_min_adv_ms', 'autopilot_probe_budget', 'autopilot_max_rules'
 				];
-				let ap_toggled = exists(g, 'autopilot_enabled') || exists(g, 'autopilot_mode');
+				let ap_toggled = exists(g, 'autopilot_enabled') || exists(g, 'autopilot_mode') || exists(g, 'autopilot_exclude_wans');
 				for (let k in keys_allow) {
 					if (exists(g, k))
 						set_opt(u, 'global', k, g[k]);
@@ -575,11 +582,33 @@ return {
 					else
 						u.delete('rtl9617c_multiwan', 'global', 'learn_ignore');
 				}
+				if (exists(g, 'autopilot_exclude_wans')) {
+					let ex_list = [];
+					let ex_seen = {};
+					for (let x in topo.as_list(g.autopilot_exclude_wans)) {
+						let sid = topo.valid_id(x);
+						if (sid && !exists(ex_seen, sid)) {
+							ex_seen[sid] = true;
+							push(ex_list, sid);
+						}
+					}
+					if (length(ex_list) > 0)
+						u.set('rtl9617c_multiwan', 'global', 'autopilot_exclude_wans', ex_list);
+					else
+						u.delete('rtl9617c_multiwan', 'global', 'autopilot_exclude_wans');
+				}
 				u.commit('rtl9617c_multiwan');
 				invalidate_ro_caches();
 				if (ap_toggled) {
-					notify_ap_reload();
 					let cfg_after = topo.load_config(u);
+					if (exists(g, 'autopilot_exclude_wans')) {
+						let ap_st = autopilot.load_autopilot_state();
+						if (ap_st && autopilot.prune_ineligible_wans(ap_st, cfg_after))
+							autopilot.save_autopilot_state(ap_st, topo.AUTOPILOT_PERSIST_PATH);
+						if (access(topo.AUTOPILOT_RUNTIME_PATH, 'r'))
+							unlink(topo.AUTOPILOT_RUNTIME_PATH);
+					}
+					notify_ap_reload();
 					if (cfg_after.global.enabled)
 						run_json([APPLY_BIN, 'reload_rules']);
 				}
@@ -1151,32 +1180,45 @@ return {
 		},
 
 		list_app_catalog: {
-			call: function() {
+			args: { offset: 0, limit: 0 },
+			call: function(req) {
 				let cat = catalog_mod.load_app_catalog();
-				if (_compact_cat_cache.ref === cat && _compact_cat_cache.data)
-					return _compact_cat_cache.data;
-				let compact_apps = [];
-				for (let a in (cat.apps || [])) {
-					push(compact_apps, {
-						id: a.id,
-						name: a.name,
-						cat: a.cat,
-						dom_cnt: length(a.domains || []),
-						port_cnt: length(a.tcp || []) + length(a.udp || []),
-						domains_preview: slice(a.domains || [], 0, 3)
-					});
+				if (_compact_cat_cache.ref !== cat || !_compact_cat_cache.data) {
+					let compact_apps = [];
+					for (let a in (cat.apps || [])) {
+						push(compact_apps, {
+							id: a.id,
+							name: a.name,
+							cat: a.cat,
+							dom_cnt: length(a.domains || []),
+							port_cnt: length(a.tcp || []) + length(a.udp || []),
+							domains_preview: slice(a.domains || [], 0, 2)
+						});
+					}
+					_compact_cat_cache = { ref: cat, data: compact_apps };
 				}
-				let res = {
+				let all = _compact_cat_cache.data;
+				let total = length(all);
+				let off = topo.clamp_int(req.args.offset ?? 0, 0, 100000, 0);
+				let lim = topo.clamp_int(req.args.limit ?? 0, 0, 2000, 0);
+				let eff_lim = (lim > 0) ? lim : 2000;
+				let chunk = slice(all, off, off + eff_lim);
+				let next_off = off + length(chunk);
+				let has_more = next_off < total;
+				return {
 					ok: true,
 					version: cat.version,
 					source: cat.source,
 					source_kind: cat.source_kind,
+					custom: !!cat.custom,
 					app_count: cat.app_count,
-					categories: cat.categories,
-					apps: compact_apps
+					offset: off,
+					limit: eff_lim,
+					has_more: has_more,
+					next_offset: next_off,
+					categories: (off == 0) ? cat.categories : null,
+					apps: chunk
 				};
-				_compact_cat_cache = { ref: cat, data: res };
-				return res;
 			}
 		},
 
@@ -1431,15 +1473,17 @@ return {
 				let compiled = topo.compile_topology(cfg, build_lite_env(u, cfg, netifd));
 				let now = time();
 				let ap = autopilot.load_autopilot_state() || autopilot.make_autopilot_state(now, cfg.global.autopilot_trial_hours);
+				autopilot.prune_ineligible_wans(ap, cfg);
 				let app_cat = catalog_mod.load_app_catalog();
 				let raw_flows = access(learn.DPI_FLOWS_PROC, 'r') ? readfile(learn.DPI_FLOWS_PROC) : null;
 				autopilot.ingest_dpi_candidates(ap, learn.read_audit_log_delta_file(learn.DPI_AUDIT_LOG, 0, 120).events,
 					learn.parse_dpi_flows(raw_flows, 256), app_cat, cfg, {}, now);
 
+				let ap_ok_wans = autopilot.eligible_autopilot_wans(cfg);
 				let wan_specs = [];
 				let online_wids = [];
 				for (let s in (compiled.services || [])) {
-					if (!s.enabled || !topo.is_route_mode(s.mode) || s.defaultroute === false)
+					if (!topo.is_internet_wan_service(s) || (ap_ok_wans != null && !exists(ap_ok_wans, s.id)))
 						continue;
 					let meta = compiled.service_meta[s.id] || {};
 					let nif = meta.iface ? netifd[meta.iface] : null;
@@ -1452,7 +1496,7 @@ return {
 					push(wan_specs, { id: s.id, dev: dev, src_ip: nif.ip4_addr || '', mark_hex: meta.mark_hex || '' });
 				}
 				if (length(online_wids) < 2)
-					return { ok: false, error: 'At least 2 online routed WANs are required for multi-WAN trial probing' };
+					return { ok: false, error: 'At least 2 online participating Internet WANs are required for multi-WAN trial probing (IPTV/VoIP and excluded lines are skipped)' };
 
 				let req_key = trim('' + (req.args.key ?? ''));
 				let targets = [];
@@ -1493,6 +1537,8 @@ return {
 				let ap = autopilot.load_autopilot_state();
 				if (!ap || !ap.candidates)
 					return { ok: false, error: 'No Auto-Pilot trial data available yet' };
+				autopilot.prune_ineligible_wans(ap, cfg);
+				let ok_wans = autopilot.eligible_autopilot_wans(cfg);
 
 				let want = trim('' + (req.args.key || 'all'));
 				let used_ids = {};
@@ -1506,6 +1552,8 @@ return {
 						continue;
 					let c = ap.candidates[k];
 					if (!c || (c.status != 'classified' && c.status != 'suggested' && want == 'all'))
+						continue;
+					if (ok_wans != null && (!c.recommended_wan || !exists(ok_wans, c.recommended_wan)))
 						continue;
 					let r = autopilot.candidate_to_rule(c, used_ids);
 					if (!r)
