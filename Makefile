@@ -2,7 +2,7 @@ include $(TOPDIR)/rules.mk
 
 PKG_NAME:=luci-app-rtl9617c-multiwan
 PKG_VERSION:=2.4.0
-PKG_RELEASE:=6
+PKG_RELEASE:=7
 PKG_LICENSE:=GPL-2.0-or-later
 PKG_BUILD_DEPENDS:=luci-base/host
 
@@ -11,7 +11,7 @@ include $(INCLUDE_DIR)/package.mk
 define Package/rtl9617c-mwan-tcn
   SECTION:=net
   CATEGORY:=Network
-  TITLE:=RTL9617C Multi-WAN 1D-TCN congestion forecaster (pure C11)
+  TITLE:=Realtek Taurus (RTL9617C/9615C/9607DM) Multi-WAN 1D-TCN congestion forecaster (pure C11)
   DEPENDS:=@TARGET_rtl9617c
 endef
 
@@ -25,7 +25,7 @@ define Package/luci-app-rtl9617c-multiwan
   SECTION:=luci
   CATEGORY:=LuCI
   SUBMENU:=3. Applications
-  TITLE:=RTL9617C Unified Multi-WAN, Port/VLAN Binding & Policy Steering
+  TITLE:=Realtek Taurus (RTL9617C/9615C/9607DM) Unified Multi-WAN, Port/VLAN Binding & Policy Steering
   PKGARCH:=all
   DEPENDS:=@TARGET_rtl9617c \
     +luci-base +rpcd-mod-ucode +ucode-mod-fs +ucode-mod-uci +ucode-mod-ubus \
@@ -34,10 +34,11 @@ define Package/luci-app-rtl9617c-multiwan
 endef
 
 define Package/luci-app-rtl9617c-multiwan/description
-  Unified RTL9617C optical gateway WAN service orchestrator, physical port and
-  single-line VLAN multiplexing binder, health-tracked multi-WAN failover and
-  load-balancing engine, and iKuai-style policy steering compatible with 0% CPU
-  RTL9617C FE hardware offload and QoS v2 ctmark isolation.
+  Unified Realtek Taurus (RTL9617C/9615C/9607DM) optical gateway WAN service
+  orchestrator, physical port and single-line VLAN multiplexing binder,
+  health-tracked multi-WAN failover and load-balancing engine, and iKuai-style
+  policy steering compatible with 0% CPU FE hardware offload and QoS v2 ctmark
+  isolation.
 endef
 
 define Package/luci-app-rtl9617c-multiwan/conffiles

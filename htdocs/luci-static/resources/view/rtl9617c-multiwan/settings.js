@@ -584,7 +584,7 @@ return view.extend({
 							buildEngToggle('FW4', 'info', _('Auto-Enlist Managed WANs into Firewall WAN Zone'),
 								_('Automatically bind mwan_* interfaces into firewall wan zone on apply.'), 'manage_firewall'),
 							buildEngToggle('ASIC', 'good', _('Evict Failed WAN Conntrack & FE Hardware Flows'),
-								_('Flush dead conntrack and RTL9617C FE hardware flowtable entries during fake-up failover to prevent blackholes.'), 'flush_hw_on_failover'),
+								_('Flush dead conntrack and FE hardware flowtable entries during fake-up failover to prevent blackholes.'), 'flush_hw_on_failover'),
 							buildEngToggle('FAILBACK', 'info', _('Automatically Switch Back on Primary WAN Recovery'),
 								_('Preempt lower-priority standby links once primary WAN passes recovery threshold.'), 'recover_failback'),
 							buildEngToggle('DANGER', 'danger', _('Allow Binding All Physical LAN Ports Away from br-lan'),

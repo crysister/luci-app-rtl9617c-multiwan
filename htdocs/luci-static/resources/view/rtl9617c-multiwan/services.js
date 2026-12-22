@@ -782,7 +782,7 @@ return view.extend({
 				}, _('Save Port Bindings'))
 			]),
 			E('p', { 'class': 'mw-subtitle', 'style': 'margin-bottom:12px' },
-				_('Each physical port carries 1 untagged role plus optional tagged VLANs (e.g. 43:iptv1) on per-service non-VLAN-filtering bridges for full RTL9617C hardware multicast acceleration.')),
+				_('Each physical port carries 1 untagged role plus optional tagged VLANs (e.g. 43:iptv1) on per-service non-VLAN-filtering bridges for full ASIC hardware multicast acceleration.')),
 			E('div', { 'class': 'mw-port-grid' }, portCards)
 		]);
 

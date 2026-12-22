@@ -190,7 +190,7 @@ msgstr ""
 msgid "Dual-Stack (IPv4+IPv6)"
 msgstr ""
 
-msgid "Each physical port carries 1 untagged role plus optional tagged VLANs (e.g. 43:iptv1) on per-service non-VLAN-filtering bridges for full RTL9617C hardware multicast acceleration."
+msgid "Each physical port carries 1 untagged role plus optional tagged VLANs (e.g. 43:iptv1) on per-service non-VLAN-filtering bridges for full ASIC hardware multicast acceleration."
 msgstr ""
 
 msgid "Edit"
@@ -1177,7 +1177,7 @@ msgstr ""
 msgid "REJECTED (Strict No-Leak / All Offline)"
 msgstr ""
 
-msgid "RTL9617C Ecosystem & Transparent Proxy Synergy"
+msgid "%s Ecosystem & Transparent Proxy Synergy"
 msgstr ""
 
 msgid "Real-Time Multi-WAN Throughput & Latency (2m)"
@@ -2161,7 +2161,7 @@ msgstr ""
 msgid "Pro Mode"
 msgstr ""
 
-msgid "Pro Mode · Optical Gateway Control Plane"
+msgid "%s Pro Mode · Optical Gateway Control Plane"
 msgstr ""
 
 msgid "Pro Mode · Policy Engine & Data Plane"
@@ -2740,7 +2740,7 @@ msgstr ""
 msgid "Filter rules by name, IP, domain, ISP, or target..."
 msgstr ""
 
-msgid "Flush dead conntrack and RTL9617C FE hardware flowtable entries during fake-up failover to prevent blackholes."
+msgid "Flush dead conntrack and FE hardware flowtable entries during fake-up failover to prevent blackholes."
 msgstr ""
 
 msgid "Highest Priority"

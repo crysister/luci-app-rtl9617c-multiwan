@@ -13,9 +13,34 @@ import * as learn from 'rtl9617c.multiwan_learn';
 import * as autopilot from 'rtl9617c.multiwan_autopilot';
 
 const APPLY_BIN = '/usr/libexec/rtl9617c-multiwan-apply';
+let _soc_name_cache = null;
 let _compact_cat_cache = { ref: null, data: null };
 let _learn_fb_cache = { ts: 0, data: null };
 let _ap_fb_cache = { ts: 0, data: null };
+
+function detect_soc_name() {
+	if (_soc_name_cache != null)
+		return _soc_name_cache;
+	let m = trim(readfile('/sys/devices/soc0/machine') || '');
+	if (m != '' && m != 'unknown') {
+		_soc_name_cache = m;
+		return _soc_name_cache;
+	}
+	let compat = readfile('/proc/device-tree/compatible') || '';
+	if (index(compat, 'rtl9615c') >= 0)
+		_soc_name_cache = 'RTL9615C';
+	else if (index(compat, 'rtl9607dm') >= 0)
+		_soc_name_cache = 'RTL9607DM';
+	else if (index(compat, 'rtl9607ds') >= 0)
+		_soc_name_cache = 'RTL9607DS';
+	else if (index(compat, 'rtl9607dq') >= 0)
+		_soc_name_cache = 'RTL9607DQ';
+	else if (index(compat, 'rtl9619') >= 0)
+		_soc_name_cache = 'RTL9619';
+	else
+		_soc_name_cache = 'RTL9617C';
+	return _soc_name_cache;
+}
 
 function invalidate_ro_caches() {
 	_learn_fb_cache = { ts: 0, data: null };
@@ -174,6 +199,7 @@ function build_status(u) {
 
 	return {
 		ok: true,
+		soc: detect_soc_name(),
 		config: cfg,
 		validation: {
 			ok: compiled.ok,

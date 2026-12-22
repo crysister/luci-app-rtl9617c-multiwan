@@ -198,8 +198,8 @@ msgstr "显示名称"
 msgid "Dual-Stack (IPv4+IPv6)"
 msgstr "双栈（IPv4+IPv6）"
 
-msgid "Each physical port carries 1 untagged role plus optional tagged VLANs (e.g. 43:iptv1) on per-service non-VLAN-filtering bridges for full RTL9617C hardware multicast acceleration."
-msgstr "每个物理口支持 1 个不带标签（Untagged）主角色及多个带标签（Tagged，如 43:iptv1）单线复用业务，并按业务生成独立非 VLAN-filtering 网桥以确保 RTL9617C 硬件组播满速加速。"
+msgid "Each physical port carries 1 untagged role plus optional tagged VLANs (e.g. 43:iptv1) on per-service non-VLAN-filtering bridges for full ASIC hardware multicast acceleration."
+msgstr "每个物理口支持 1 个不带标签（Untagged）主角色及多个带标签（Tagged，如 43:iptv1）单线复用业务，并按业务生成独立非 VLAN-filtering 网桥以确保 ASIC 硬件组播满速加速。"
 
 msgid "Edit"
 msgstr "编辑"
@@ -1185,8 +1185,8 @@ msgstr "透明代理节点出站锁定线路"
 msgid "REJECTED (Strict No-Leak / All Offline)"
 msgstr "已阻断（严控不串线 / 成员全部离线）"
 
-msgid "RTL9617C Ecosystem & Transparent Proxy Synergy"
-msgstr "RTL9617C 生态与透明代理协同状态"
+msgid "%s Ecosystem & Transparent Proxy Synergy"
+msgstr "%s 生态与透明代理协同状态"
 
 msgid "Real-Time Multi-WAN Throughput & Latency (2m)"
 msgstr "多线实时吞吐与延迟趋势（近 2 分钟）"
@@ -2169,8 +2169,8 @@ msgstr "平时优先走主宽带，当负载达到设定阈值（如 80%）时�
 msgid "Pro Mode"
 msgstr "专业版"
 
-msgid "Pro Mode · Optical Gateway Control Plane"
-msgstr "专业版 · RTL9617C 光猫业务总控台"
+msgid "%s Pro Mode · Optical Gateway Control Plane"
+msgstr "专业版 · %s 光猫业务总控台"
 
 msgid "Pro Mode · Policy Engine & Data Plane"
 msgstr "专业版 · 策略引擎与数据面编排"
@@ -2748,8 +2748,8 @@ msgstr "掉线 / 恢复"
 msgid "Filter rules by name, IP, domain, ISP, or target..."
 msgstr "按规则名、IP、域名、运营商或出口过滤…"
 
-msgid "Flush dead conntrack and RTL9617C FE hardware flowtable entries during fake-up failover to prevent blackholes."
-msgstr "线路假死切换时定向清理失效连接追踪与 RTL9617C FE 硬件流表，防止流量黑洞。"
+msgid "Flush dead conntrack and FE hardware flowtable entries during fake-up failover to prevent blackholes."
+msgstr "线路假死切换时定向清理失效连接追踪与 FE 硬件流表，防止流量黑洞。"
 
 msgid "Highest Priority"
 msgstr "最高优先级"

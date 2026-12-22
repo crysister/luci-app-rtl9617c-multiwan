@@ -809,7 +809,7 @@ return view.extend({
 		});
 		var synergyCard = E('div', { 'class': 'mw-card' }, [
 			E('div', { 'class': 'mw-card-head' }, [
-				E('h3', { 'class': 'mw-card-title' }, _('RTL9617C Ecosystem & Transparent Proxy Synergy')),
+				E('h3', { 'class': 'mw-card-title' }, _('%s Ecosystem & Transparent Proxy Synergy').format((st && st.soc) || 'RTL9617C')),
 				E('div', { 'class': 'mw-actions' }, [
 					E('a', { 'class': 'btn cbi-button', 'href': L.url('admin/network/rtl9617c_multiwan/services') }, _('Configure Services')),
 					(st.iptv_v2 && st.iptv_v2.installed) ? E('a', { 'class': 'btn cbi-button', 'href': L.url('admin/onu/iptv_v2/overview') }, _('Open IPTV v2')) : '',
@@ -1910,7 +1910,7 @@ return view.extend({
 			return E('div', { 'class': 'mw-header is-tiered' }, [
 				E('div', { 'class': 'mw-header-top' }, [
 					E('div', { 'class': 'mw-header-title' }, [
-						E('div', { 'class': 'mw-eyebrow' }, isPro ? _('Pro Mode · Optical Gateway Control Plane') : _('Consumer Scene Mode · Multi-Broadband Overview')),
+						E('div', { 'class': 'mw-eyebrow' }, isPro ? _('%s Pro Mode · Optical Gateway Control Plane').format((state.status && state.status.soc) || 'RTL9617C') : _('Consumer Scene Mode · Multi-Broadband Overview')),
 						E('h2', {}, isPro ? _('Multi-WAN Visual Dashboard & Hardware Cockpit') : _('Multi-Broadband Live Status & Smart Auto-Pilot')),
 						E('p', { 'class': 'mw-subtitle' }, isPro
 							? _('Real-time multi-line throughput, smart session persistence, P2P aggregation, 8-stage kernel pipeline inspector, 1D-TCN forecasting, and 0% CPU FE hardware offload.')
