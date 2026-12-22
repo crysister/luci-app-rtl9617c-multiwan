@@ -12,7 +12,7 @@ define Package/rtl9617c-mwan-tcn
   SECTION:=net
   CATEGORY:=Network
   TITLE:=Realtek Taurus (RTL9617C/9615C/9607DM) Multi-WAN 1D-TCN congestion forecaster (pure C11)
-  DEPENDS:=@TARGET_rtl9617c
+  DEPENDS:=@(TARGET_taurus||TARGET_rtl9617c)
 endef
 
 define Package/rtl9617c-mwan-tcn/description
@@ -27,7 +27,7 @@ define Package/luci-app-rtl9617c-multiwan
   SUBMENU:=3. Applications
   TITLE:=Realtek Taurus (RTL9617C/9615C/9607DM) Unified Multi-WAN, Port/VLAN Binding & Policy Steering
   PKGARCH:=all
-  DEPENDS:=@TARGET_rtl9617c \
+  DEPENDS:=@(TARGET_taurus||TARGET_rtl9617c) \
     +luci-base +rpcd-mod-ucode +ucode-mod-fs +ucode-mod-uci +ucode-mod-ubus \
     +ip-full +kmod-macvlan +nftables-json +conntrack +rtl9617c-mwan-tcn
   URL:=https://github.com/crysister/luci-app-rtl9617c-multiwan
